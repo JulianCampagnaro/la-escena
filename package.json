@@ -1,0 +1,12 @@
+{
+  "name": "la-escena",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env server.mjs",
+    "test": "node --test",
+    "check": "node --check server.mjs && node --check editorial.mjs && node --check seo.mjs && node --check public/app.js"
+  }
+}

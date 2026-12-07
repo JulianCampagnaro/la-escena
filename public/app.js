@@ -1,0 +1,318 @@
+import { demo, sections } from "/content.js";
+const root = document.querySelector('#app');
+const modal = document.querySelector('#modal');
+const icons = { search: '<circle cx="10.8" cy="10.8" r="6.4"/><path d="m16 16 4 4"/>', arrow: '<path d="M4 12h15m-6-6 6 6-6 6"/>', Instagram: '<rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><path d="M17.5 6.5h.01"/>', TikTok: '<path d="M14 3v13a4 4 0 1 1-4-4m4-9c0 4 2.5 6 6 6"/>', YouTube: '<rect x="3" y="5" width="18" height="14" rx="4"/><path d="m10 9 5 3-5 3z"/>', Facebook: '<path d="M14 21V11h4m-7 0h3V7c0-2 1-3 3-3h2"/>', menu: '<path d="M4 6h16M4 12h16M4 18h16"/>', close: '<path d="m6 6 12 12M18 6 6 18"/>' };
+const icon = name => '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + icons[name] + '</svg>';
+const esc = (value = '') => String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
+const request = async (url, method = 'GET', data) => {
+  const response = await fetch(url, { method, ...(data ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) } : {}) });
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error);
+  return result;
+};
+let settings;
+let articles;
+const route = location.pathname.split('/').filter(Boolean);
+const selected = Object.hasOwn(sections, route[1]) ? sections[route[1]] : '';
+const isAdmin = route[0] === 'admin';
+const siteName = () => settings.name || 'La Escena';
+const brand = () => '<a href="/" aria-label="' + esc(siteName()) + ', inicio" class="brand">' + (settings.logo ? '<img src="' + esc(settings.logo) + '" alt="' + esc(siteName()) + '">' : '<span class="brand-icon">✦</span>' + (siteName() === 'La Escena' ? '<span>la<span class="accent">escena</span><b>.</b></span>' : '<span class="custom-brand">' + esc(siteName()) + '</span>')) + '</a>';
+const socialLinks = () => Object.entries(settings.socials).map(([name, url]) => '<a aria-label="' + name + '" title="' + name + '" href="' + esc(url || ({ Instagram: 'https://www.instagram.com/', TikTok: 'https://www.tiktok.com/', YouTube: 'https://www.youtube.com/', Facebook: 'https://www.facebook.com/' })[name]) + '" target="_blank" rel="noopener noreferrer">' + icon(name) + '</a>').join('');
+function header() {
+  return '<div class="top"><div class="wrap"><span><i></i> ESPECTÁCULOS AL INSTANTE</span><div class="social">' + socialLinks() + '</div></div></div><header class="mast"><div class="wrap nav">' + brand() + '<nav aria-label="Secciones"><a href="/" ' + (!selected && !route.length ? 'class="active" aria-current="page"' : '') + '>Inicio</a>' + Object.entries(sections).map(([key, name]) => '<a href="/seccion/' + key + '" ' + (selected === name ? 'class="active" aria-current="page"' : '') + '>' + name + '</a>').join('') + '</nav><div class="actions"><button class="icon-button" id="search" aria-label="Buscar">' + icon('search') + '</button><button class="icon-button mobile" id="menu" aria-label="Abrir menú" aria-expanded="false">' + icon('menu') + '</button></div></div></header>';
+}
+const footer = () => '<footer><div class="wrap">' + brand() + '<span>© ' + new Date().getFullYear() + ' ' + esc(siteName()) + '</span><nav aria-label="Información"><a href="/archivo">Archivo</a><a href="/contacto">Contacto</a><a href="/privacidad">Privacidad</a><a href="/rss.xml">RSS</a><a href="/admin">Panel editorial</a></nav></div></footer>';
+const media = (article, lazy = false) => article.image ? '<img ' + (lazy ? 'loading="lazy" ' : '') + 'src="' + esc(article.image) + '" alt="' + esc(article.imageAlt || '') + '">' : '';
+const articleDate = article => article.publishedAt ? new Intl.DateTimeFormat('es-AR', { dateStyle: 'medium', timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date(article.publishedAt)) : article.time;
+const tag = article => '<span class="tag">' + esc(article.label || article.category) + '</span>';
+const date = (value = new Date()) => new Intl.DateTimeFormat('es-AR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'America/Argentina/Buenos_Aires' }).format(value);
+function hero(article, size) {
+  return '<a class="feature ' + size + '" href="/nota/' + article.id + '">' + media(article) + '<div class="feature-copy">' + tag(article) + (size === 'lead' ? '<h1>' : '<h2>') + esc(article.title) + (size === 'lead' ? '</h1><p>' + esc(article.summary) + '</p>' : '</h2>') + '</div>' + (size === 'lead' ? '<span class="feature-arrow">' + icon('arrow') + '</span>' : '') + '</a>';
+}
+function card(article) {
+  return '<article class="card"><a href="/nota/' + article.id + '"><div class="card-image">' + media(article, true) + '</div><div class="card-meta"><b>' + esc(article.category) + '</b><span>' + esc(articleDate(article)) + '</span></div><h3>' + esc(article.title) + '</h3><p>' + esc(article.summary) + '</p></a></article>';
+}
+function home() {
+  if (!articles.length) return '<main class="wrap inner"><h1>En primera plana<em>.</em></h1><p>Todavía no hay notas publicadas.</p>' + newsletter() + '</main>';
+  const headline = articles[1] || articles[0];
+  const extra = articles.slice(1, 3);
+  return '<div class="ticker"><div class="wrap"><b><i></i> EN TENDENCIA</b><a href="/nota/' + headline.id + '">' + esc(headline.title) + '</a><time>' + date() + '</time></div></div><main class="wrap home"><div class="section-heading"><div><p class="eyebrow"><span></span> EL FOCO DEL DÍA</p><h2>En primera <em>plana.</em></h2></div><a class="pill" href="#ultimas">Ver lo último ' + icon('arrow') + '</a></div><div class="hero ' + (extra.length ? '' : 'solo') + '">' + hero(articles[0], 'lead') + (extra.length ? '<div class="side">' + extra.map(article => hero(article, 'secondary')).join('') + '</div>' : '') + '</div><section id="ultimas"><div class="section-heading lower"><div><p class="eyebrow"><span></span> ACTUALIDAD</p><h2>Lo <em>último.</em></h2></div><p class="section-note">Espectáculos, tele y cultura pop</p></div><div class="cards">' + articles.slice(1, 7).map(card).join('') + (articles.length === 1 ? card(articles[0]) : '') + '</div><p><a class="pill" href="/archivo">Ver el archivo ' + icon('arrow') + '</a></p></section>' + (settings.ad.enabled && ['banner', 'both'].includes(settings.ad.placement) ? '<aside class="ad-banner">' + adMarkup(settings.ad) + '</aside>' : '') + newsletter() + '</main>';
+}
+function category() {
+  const matches = articles.filter(article => article.category === selected);
+  return '<main class="wrap inner"><p class="eyebrow"><span></span> SECCIONES</p><h1>' + esc(selected) + '<em>.</em></h1>' + (matches.length ? '<div class="cards">' + matches.map(card).join('') + '</div>' : '<p>Todavía no hay notas en esta sección.</p>') + '</main>';
+}
+function story(article, preview = false) {
+  if (!article) return '<main class="wrap inner"><h1>Página no encontrada</h1><a class="pill" href="/">Volver a inicio</a></main>';
+  const tags = (article.tags || '').split(',').map(tag => tag.trim()).filter(Boolean);
+  const related = articles.filter(note => note.id !== article.id && note.category === article.category).slice(0, 3);
+  return '<main class="wrap article">' + (preview ? '' : '<a class="back" href="/">← Volver a la portada</a>') + '<p class="eyebrow"><span></span> ' + esc(article.category) + '</p><h1>' + esc(article.title) + '</h1><p class="dek">' + esc(article.summary) + '</p><p class="byline">' + esc(article.author || 'Redacción ' + siteName()) + ' · ' + esc(articleDate(article)) + '</p>' + (article.image ? '<figure class="article-image">' + media(article) + (article.imageCredit ? '<figcaption>' + esc(article.imageCredit) + '</figcaption>' : '') + '</figure>' : '') + '<div class="prose">' + article.body.split(/\n+/).filter(Boolean).map(paragraph => '<p>' + esc(paragraph) + '</p>').join('') + '</div>' + (preview ? '' : '<div class="story-actions">' + tags.map(tag => '<a class="pill" href="/archivo?q=' + encodeURIComponent(tag) + '">' + esc(tag) + '</a>').join('') + '<button class="pill" id="share">Copiar enlace</button><a class="pill" target="_blank" rel="noopener noreferrer" href="https://wa.me/?text=' + encodeURIComponent(article.title + ' ' + location.href) + '">WhatsApp</a></div>' + (related.length ? '<section><h2>También te puede interesar</h2><div class="cards">' + related.map(card).join('') + '</div></section>' : '')) + '</main>';
+}
+const normalized = term => term.toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu, '');
+function archive() {
+  const params = new URLSearchParams(location.search);
+  const query = params.get('q') || '';
+  const category = params.get('categoria') || '';
+  const matches = articles.filter(note => (!category || note.category === category) &&
+    normalized([note.title, note.summary, note.author, note.tags, note.category].join(' ')).includes(normalized(query.trim())));
+  const sorted = [...matches].sort((a, b) => (Date.parse(b.publishedAt) || 0) - (Date.parse(a.publishedAt) || 0));
+  const last = Math.max(1, Math.ceil(sorted.length / 12));
+  const page = Math.max(1, Math.min(last, Number.parseInt(params.get('pagina'), 10) || 1));
+  const pageLink = next => '/archivo?' + new URLSearchParams({ q: query, categoria: category, pagina: String(next) });
+  return '<main class="wrap inner"><p class="eyebrow"><span></span> NOTAS PUBLICADAS</p><h1>Archivo<em>.</em></h1><form class="archive-filter" action="/archivo"><label>Buscar<input type="search" name="q" value="' + esc(query) + '"></label><label>Sección<select name="categoria">' + options({ '': 'Todas', ...Object.fromEntries(Object.values(sections).map(name => [name, name])) }, category) + '</select></label><button class="button">Buscar</button></form>' + (sorted.length ? '<div class="cards">' + sorted.slice((page - 1) * 12, page * 12).map(card).join('') + '</div>' : '<p>No encontramos notas.</p>') + '<div class="pagination">' + (page > 1 ? '<a class="pill" href="' + esc(pageLink(page - 1)) + '">Anterior</a>' : '') + '<span>Página ' + page + ' de ' + last + '</span>' + (page < last ? '<a class="pill" href="' + esc(pageLink(page + 1)) + '">Siguiente</a>' : '') + '</div></main>';
+}
+function newsletter() {
+  return '<section class="newsletter"><div><p class="eyebrow"><span></span> BOLETÍN</p><h2>Recibí las novedades</h2><p>Dejá tu correo para recibir novedades de ' + esc(siteName()) + '. <a href="/privacidad">Privacidad</a>.</p></div><form id="subscribe"><label for="subscriber-email">Correo electrónico</label><div><input id="subscriber-email" name="email" type="email" required maxlength="254" placeholder="tu@email.com"><button class="button">Suscribirme</button></div><p role="status" class="notice"></p></form></section>';
+}
+function information(page) {
+  const contactLink = settings.contact ? '<a href="mailto:' + esc(settings.contact) + '">' + esc(settings.contact) + '</a>' : '';
+  const pages = {
+    contacto: ['Contacto', contactLink ? '<p>Para consultas editoriales, publicidad o rectificaciones, escribinos a ' + contactLink + '.</p>' : '<p>El equipo editorial todavía no configuró un correo de contacto.</p>'],
+    privacidad: ['Privacidad', '<p>Guardamos el correo que ingresás al suscribirte, la fecha del registro y un código de baja. Usamos esos datos para gestionar el boletín.</p><p>El panel usa una cookie de sesión. Si se activa el popup, el navegador puede guardar cuándo lo viste para respetar la frecuencia configurada.</p><p>Podés cancelar el boletín desde el enlace de baja incluido en cada envío.' + (contactLink ? ' Para consultas sobre tus datos, escribinos a ' + contactLink + '.' : '') + '</p>'],
+    baja: ['Baja del boletín', '<p>Confirmá que querés retirar tu correo de la lista.</p><button class="button" id="unsubscribe">Dar de baja</button><p class="notice" role="status"></p>']
+  };
+  const [title, content] = pages[page];
+  return '<main class="wrap inner info"><h1>' + title + '<em>.</em></h1>' + content + '</main>';
+}
+function openModal(content, className, label) {
+  modal.className = className;
+  modal.setAttribute('aria-label', label);
+  modal.innerHTML = '<button class="icon-button close" aria-label="Cerrar">' + icon('close') + '</button>' + content;
+  modal.querySelector('.close').onclick = () => modal.close();
+  if (!modal.open) modal.showModal();
+}
+modal.addEventListener('click', event => { if (event.target === modal) modal.close(); });
+function search() {
+  openModal('<h2>Buscar en La Escena</h2><input id="query" type="search" placeholder="Escribí un título o tema" aria-label="Buscar notas"><div id="results" aria-live="polite"></div>', 'search-dialog', 'Buscar notas');
+  const input = document.querySelector('#query');
+  input.focus();
+  const normalize = value => value.toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu, '');
+  input.oninput = () => {
+    const term = normalize(input.value.trim());
+    const matches = term ? articles.filter(a => normalize(a.title + ' ' + a.summary + ' ' + a.category).includes(term)) : [];
+    document.querySelector('#results').innerHTML = matches.length ? matches.map(a => '<a href="/nota/' + a.id + '">' + esc(a.title) + '</a>').join('') : term ? '<p>No encontramos notas para esa búsqueda.</p>' : '';
+  };
+}
+const adMarkup = ad => (ad.image ? '<img class="ad-image" src="' + esc(ad.image) + '" alt="">' : '') + '<div class="ad-copy"><p class="eyebrow"><span></span> PUBLICIDAD</p><h2>' + esc(ad.title) + '</h2><p>' + esc(ad.description) + '</p>' + (ad.url ? '<a class="button" target="_blank" rel="noopener noreferrer sponsored" href="' + esc(ad.url) + '">' + esc(ad.button || 'Más información') + ' ' + icon('arrow') + '</a>' : '') + '</div>';
+function scheduleAd() {
+  const ad = settings.ad;
+  if (!ad.enabled || ad.placement === 'banner') return;
+  const key = 'la-escena-ad-' + (ad.revision || 'default');
+  const storage = ad.frequency === 'day' ? localStorage : sessionStorage;
+  function show() {
+    if (modal.open) { modal.addEventListener('close', show, { once: true }); return; }
+    try {
+      const previous = Number(storage.getItem(key));
+      if ((ad.frequency === 'session' && previous) || (ad.frequency === 'day' && Date.now() - previous < 86400000)) return;
+      if (ad.frequency !== 'always') storage.setItem(key, Date.now());
+    } catch {}
+    openModal(adMarkup(ad), 'ad-dialog', 'Publicidad');
+  }
+  setTimeout(show, ad.delay * 1000);
+}
+function connectHeader() {
+  document.querySelector('#search').onclick = search;
+  const menu = document.querySelector('#menu');
+  menu.onclick = () => menu.setAttribute('aria-expanded', String(document.querySelector('nav').classList.toggle('expanded')));
+}
+const inputField = (label, name, value, options = '') => '<label>' + label + '<input name="' + name + '" value="' + esc(value) + '" ' + options + '></label>';
+const area = (label, name, value, max) => '<label>' + label + '<textarea name="' + name + '" maxlength="' + max + '">' + esc(value) + '</textarea></label>';
+function upload(label, name, value) {
+  return '<div class="upload"><label>' + label + '<input type="file" accept="image/png,image/jpeg,image/webp,image/gif"></label><input type="hidden" name="' + name + '" value="' + esc(value) + '"><button type="button" class="subtle" data-library>Elegir de la biblioteca</button><span class="upload-status notice" role="status"></span><div class="upload-preview" ' + (value ? '' : 'hidden') + '><img ' + (value ? 'src="' + esc(value) + '"' : '') + ' alt="Vista previa"><button type="button" class="subtle" data-remove>Quitar imagen</button></div></div>';
+}
+function readImage(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(new Error('No se pudo leer el archivo.'));
+    reader.readAsDataURL(file);
+  });
+}
+async function library(choose) {
+  openModal('<h2>Biblioteca de imágenes</h2><p role="status">Cargando…</p><div class="media-grid"></div>', 'search-dialog library', 'Biblioteca de imágenes');
+  const grid = modal.querySelector('.media-grid');
+  const status = modal.querySelector('[role=status]');
+  try {
+    const files = await request('/api/admin/media');
+    if (!grid.isConnected) return;
+    status.textContent = files.length ? '' : 'Todavía no hay imágenes cargadas.';
+    grid.innerHTML = files.map((url, index) => '<button type="button" data-file="' + esc(url) + '" aria-label="Elegir imagen ' + (index + 1) + '"><img loading="lazy" src="' + esc(url) + '" alt=""></button>').join('');
+    grid.onclick = event => {
+      const item = event.target.closest('[data-file]');
+      if (item) { choose(item.dataset.file); modal.close(); }
+    };
+  } catch (error) { status.textContent = error.message; }
+}
+function bindUploads(container) {
+  container.querySelectorAll('.upload').forEach(upload => {
+    const input = upload.querySelector('[type=file]');
+    const hidden = upload.querySelector('[type=hidden]');
+    const preview = upload.querySelector('.upload-preview');
+    const picture = preview.querySelector('img');
+    const status = upload.querySelector('[role=status]');
+    const libraryButton = upload.querySelector('[data-library]');
+    const remove = upload.querySelector('[data-remove]');
+    function select(url) {
+      hidden.value = url;
+      if (url) picture.src = url;
+      else picture.removeAttribute('src');
+      preview.hidden = !url;
+    }
+    input.onchange = async () => {
+      const file = input.files[0];
+      if (!file) return;
+      upload.dataset.pending = '';
+      input.disabled = libraryButton.disabled = remove.disabled = true;
+      status.textContent = 'Subiendo…';
+      try {
+        if (file.size > 2_000_000 || !['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(file.type)) throw new Error('Usá PNG, JPG, WebP o GIF de hasta 2 MB.');
+        const result = await request('/api/admin/media', 'POST', { image: await readImage(file) });
+        select(result.url);
+        status.textContent = '';
+      } catch (error) { status.textContent = error.message; }
+      finally { delete upload.dataset.pending; input.value = ''; input.disabled = libraryButton.disabled = remove.disabled = false; }
+    };
+    libraryButton.onclick = () => library(select);
+    remove.onclick = () => { select(''); status.textContent = ''; };
+  });
+}
+const options = (choices, current) => Object.entries(choices).map(([value, label]) => '<option value="' + esc(value) + '"' + (value === current ? ' selected' : '') + '>' + esc(label) + '</option>').join('');
+function login() {
+  root.innerHTML = header() + '<main class="wrap inner"><form id="login" class="panel login"><p class="eyebrow"><span></span> LA ESCENA</p><h1>Panel editorial<em>.</em></h1>' + inputField('Contraseña', 'password', '', 'type="password" required autocomplete="current-password"') + '<button class="button">Ingresar ' + icon('arrow') + '</button><p class="notice" role="status"></p></form></main>' + footer();
+  connectHeader();
+  root.querySelector('#login').onsubmit = async event => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    try { await request('/api/login', 'POST', { password: new FormData(form).get('password') }); await loadAdmin(); }
+    catch (error) { form.querySelector('.notice').textContent = error.message; }
+  };
+}
+function localDate(timestamp) {
+  if (!timestamp) return '';
+  const date = new Date(timestamp);
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+}
+const states = { draft: 'Borrador', published: 'Publicada', scheduled: 'Programada' };
+function articleEditor(article, index) {
+  return '<details class="editor" data-article="' + esc(article.id) + '"><summary>' + (index === 0 ? 'Portada · ' : '') + esc(article.title || 'Nueva nota') + ' · ' + states[article.status || 'published'] + '</summary><div class="editor-fields">' + inputField('Título', 'title', article.title, 'required maxlength="180"') + '<div class="fields">' + '<label>Sección<select name="category">' + options(Object.fromEntries(Object.values(sections).map(name => [name, name])), article.category) + '</select></label>' + inputField('Etiqueta de portada', 'label', article.label || '', 'maxlength="30"') + '</div>' + '<div class="fields"><label>Estado<select name="status">' + options(states, article.status || 'published') + '</select></label>' + inputField('Fecha y hora (zona del dispositivo)', 'publishedAt', localDate(article.publishedAt), 'type="datetime-local"') + '</div>' + inputField('Autoría', 'author', article.author || '', 'maxlength="100"') + inputField('Etiquetas separadas por comas', 'tags', article.tags || '', 'maxlength="200"') + inputField('Texto alternativo de la foto', 'imageAlt', article.imageAlt || '', 'maxlength="180"') + inputField('Crédito de la foto', 'imageCredit', article.imageCredit || '', 'maxlength="100"') + '<input type="hidden" name="time" value="' + esc(article.time || '') + '">' + area('Bajada', 'summary', article.summary || '', 350) + area('Cuerpo de la nota', 'body', article.body || '', 16000) + upload('Foto de la nota', 'image', article.image || '') + '<div class="admin-actions"><button type="button" class="subtle" data-preview>Vista previa</button><button type="button" class="subtle" data-up>Subir posición</button><button type="button" class="subtle" data-delete>Eliminar nota</button></div></div></details>';
+}
+async function loadAdmin() {
+  settings = await request('/api/admin/settings');
+  articles = settings.articles;
+  admin();
+}
+function readArticle(editor) {
+  const values = [...editor.querySelectorAll('[name]')].map(field => [field.name, field.value]);
+  const draft = { id: editor.dataset.article, ...Object.fromEntries(values) };
+  if (draft.publishedAt) draft.publishedAt = new Date(draft.publishedAt).toISOString();
+  if (!draft.publishedAt && draft.status === 'published' && !draft.time) draft.publishedAt = new Date().toISOString();
+  return draft;
+}
+function admin() {
+  const ad = settings.ad;
+  root.innerHTML = header() + '<main class="wrap inner"><div class="admin-heading"><div><p class="eyebrow"><span></span> ADMINISTRACIÓN</p><h1>Panel editorial<em>.</em></h1></div><button class="pill" id="logout">Cerrar sesión</button></div><form id="settings"><div class="admin-grid"><section class="panel"><h2>Identidad y redes</h2>' + inputField('Nombre del medio', 'site-name', settings.name, 'required maxlength="65"') + area('Descripción del medio', 'site-description', settings.description, 250) + inputField('Correo de contacto', 'site-contact', settings.contact, 'type="email" maxlength="254"') + upload('Logo del portal', 'logo', settings.logo) + Object.entries(settings.socials).map(([name, value]) => inputField(name, 'social-' + name, value, 'type="url" placeholder="https://"')).join('') + '</section><section class="panel"><h2>Publicidad</h2><label class="check"><input type="checkbox" name="enabled" ' + (ad.enabled ? 'checked' : '') + '> Mostrar publicidad en el portal</label><label>Ubicación<select name="ad-placement">' + options({ popup: 'Popup', banner: 'Banner de portada', both: 'Popup y banner' }, ad.placement || 'popup') + '</select></label>' + inputField('Título', 'ad-title', ad.title, 'maxlength="100"') + area('Descripción', 'ad-description', ad.description, 500) + upload('Imagen del anuncio', 'ad-image', ad.image) + inputField('Enlace del anuncio', 'ad-url', ad.url, 'type="url" placeholder="https://"') + inputField('Texto del botón', 'ad-button', ad.button, 'maxlength="50"') + '<div class="fields">' + inputField('Demora (segundos)', 'ad-delay', ad.delay, 'type="number" min="0" max="60"') + '<label>Frecuencia<select name="ad-frequency">' + options({ session: 'Una vez por sesión', day: 'Una vez por día', always: 'En cada página' }, ad.frequency) + '</select></label></div><button type="button" class="pill" id="preview-ad">Previsualizar popup</button></section></div><section class="panel notes"><div class="admin-heading"><div><h2>Notas</h2><p>La primera nota publicada aparece destacada en la portada. Los borradores quedan en el panel.</p></div><button type="button" class="pill" id="add-note">＋ Nueva nota</button></div><div id="note-list">' + articles.map(articleEditor).join('') + '</div></section><section class="panel notes"><h2>Boletín</h2><p>' + settings.subscriberCount + ' suscripciones registradas.</p><a class="pill" href="/api/admin/subscribers.csv">Descargar suscripciones (CSV)</a></section><div class="save-row"><button class="button">Guardar cambios ' + icon('arrow') + '</button><p class="notice" role="status"></p></div></form></main>' + footer();
+  connectHeader();
+  const form = root.querySelector('#settings');
+  const list = form.querySelector('#note-list');
+  const notice = form.querySelector('.notice');
+  function readAd() {
+    const value = name => form.elements['ad-' + name].value;
+    return { enabled: form.elements.enabled.checked, placement: value('placement'), title: value('title'), description: value('description'), image: value('image'), url: value('url'), button: value('button'), delay: value('delay'), frequency: value('frequency') };
+  }
+  bindUploads(form);
+  root.querySelector('#preview-ad').onclick = () => {
+    const draft = readAd();
+    if (draft.url && !/^https?:\/\//i.test(draft.url)) { form.elements['ad-url'].reportValidity(); notice.textContent = 'Usá un enlace http:// o https://.'; return; }
+    openModal(adMarkup({ ...draft, title: draft.title || 'Tu anuncio' }), 'ad-dialog', 'Vista previa de la publicidad');
+  };
+  root.querySelector('#logout').onclick = async () => {
+    try { await request('/api/logout', 'POST'); location.reload(); }
+    catch (error) { notice.textContent = error.message; }
+  };
+  root.querySelector('#add-note').onclick = () => {
+    list.insertAdjacentHTML('beforeend', articleEditor({ id: Array.from(crypto.getRandomValues(new Uint8Array(12)), byte => byte.toString(16).padStart(2, '0')).join(''), title: '', category: 'Farándula', status: 'draft' }, list.children.length));
+    const editor = list.lastElementChild;
+    editor.open = true;
+    bindUploads(editor);
+    editor.querySelector('[name=title]').focus();
+  };
+  function updateSummaries() {
+    [...list.children].forEach((editor, i) => {
+      editor.querySelector('summary').textContent = (i === 0 ? 'Portada · ' : '') + (editor.querySelector('[name=title]').value.trim() || 'Nueva nota') + ' · ' + states[editor.querySelector('[name=status]').value];
+    });
+  }
+  list.addEventListener('input', event => { if (['title', 'status'].includes(event.target.name)) updateSummaries(); });
+  list.addEventListener('click', event => {
+    const editor = event.target.closest('.editor');
+    if (!editor) return;
+    if (event.target.matches('[data-up]') && editor.previousElementSibling) list.insertBefore(editor, editor.previousElementSibling);
+    if (event.target.matches('[data-delete]')) editor.remove();
+    if (event.target.matches('[data-preview]')) openModal(story(readArticle(editor), true), 'story-preview', 'Vista previa de la nota');
+    updateSummaries();
+  });
+  form.addEventListener('invalid', event => {
+    const editor = event.target.closest('details');
+    if (editor) editor.open = true;
+  }, true);
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (form.querySelector('[data-pending]')) { notice.textContent = 'Esperá a que termine la carga de imágenes.'; return; }
+    const submit = form.querySelector('.save-row button');
+    submit.disabled = true;
+    notice.textContent = 'Guardando…';
+    const editable = [...form.elements].filter(element => !element.disabled);
+    editable.forEach(element => { element.disabled = true; });
+    try {
+      const notes = [...list.children].map(readArticle);
+      const socials = Object.fromEntries(Object.keys(settings.socials).map(name => [name, form.elements['social-' + name].value]));
+      settings = await request('/api/admin/settings', 'PUT', { revision: settings.revision, name: form.elements['site-name'].value, description: form.elements['site-description'].value, contact: form.elements['site-contact'].value, logo: form.elements.logo.value, socials, ad: readAd(), articles: notes });
+      articles = settings.articles || demo;
+      articles.forEach((article, index) => { list.children[index].querySelector('[name=publishedAt]').value = localDate(article.publishedAt); });
+      root.querySelectorAll('.brand').forEach(element => { element.outerHTML = brand(); });
+      root.querySelector('.social').innerHTML = socialLinks();
+      notice.textContent = 'Cambios guardados. La portada muestra las notas publicadas.';
+    } catch (error) { notice.textContent = error.message; }
+    finally { editable.forEach(element => { element.disabled = false; }); submit.disabled = false; }
+  };
+}
+try {
+  settings = await request('/api/settings');
+  articles = settings.articles || demo;
+  if (isAdmin) {
+    const session = await request('/api/session');
+    if (session.authenticated) await loadAdmin(); else login();
+  } else {
+    const article = route[0] === 'nota' && articles.find(candidate => candidate.id === route[1]);
+    const pages = ['contacto', 'privacidad', 'baja'];
+    const content = !route.length ? home() : route[0] === 'seccion' && selected ? category() : route[0] === 'archivo' ? archive() : pages.includes(route[0]) ? information(route[0]) : story(article);
+    root.innerHTML = header() + content + footer();
+    connectHeader();
+    const share = root.querySelector('#share');
+    if (share) share.onclick = async () => {
+      try { await navigator.clipboard.writeText(location.href); share.textContent = 'Enlace copiado'; }
+      catch { window.prompt('Copiá el enlace de la nota', location.href); }
+    };
+    const signup = root.querySelector('#subscribe');
+    if (signup) signup.onsubmit = async event => {
+      event.preventDefault();
+      const status = signup.querySelector('[role=status]');
+      try {
+        await request('/api/newsletter', 'POST', { email: new FormData(signup).get('email') });
+        signup.reset();
+        status.textContent = 'Recibimos tu solicitud.';
+      } catch (error) { status.textContent = error.message; }
+    };
+    const unsubscribe = root.querySelector('#unsubscribe');
+    if (unsubscribe) unsubscribe.onclick = async () => {
+      const status = root.querySelector('.info [role=status]');
+      try {
+        await request('/api/newsletter/unsubscribe', 'POST', { token: new URLSearchParams(location.search).get('token') });
+        unsubscribe.disabled = true;
+        status.textContent = 'Tu baja quedó confirmada.';
+      } catch (error) { status.textContent = error.message; }
+    };
+    if (route[0] !== 'baja') scheduleAd();
+  }
+} catch (error) {
+  root.innerHTML = '<main class="wrap inner"><h1>No pudimos cargar el portal</h1><p>' + esc(error.message) + '</p><a class="pill" href="/">Volver a intentar</a></main>';
+}

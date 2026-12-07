@@ -1,0 +1,76 @@
+# La Escena
+
+Portal responsive de espectáculos y cultura pop con panel editorial. La instalación trae una edición ficticia para recorrer la portada y probar el flujo de publicación.
+
+## Ejecutar en tu computadora
+
+Necesitás Node.js 24 o superior. Desde la carpeta del proyecto:
+
+```bash
+npm ci
+cp .env.example .env
+npm start
+```
+
+Entrá a [la portada](http://localhost:3000) o al [panel editorial](http://localhost:3000/admin). Definí `ADMIN_PASSWORD` en `.env`. Si lo dejás vacío, el servidor genera una contraseña temporal y la muestra en la terminal al iniciar. La zona horaria del selector de publicación es la de tu dispositivo. Las fechas públicas se muestran en hora argentina.
+
+## Funciones
+
+| Área | Qué incluye |
+| --- | --- |
+| Portada | Destacadas ordenables, novedades, secciones de Farándula, TV, Música, Moda y Redes y buscador |
+| Notas | Autoría, etiquetas, bajada, cuerpo, foto, texto alternativo, crédito, enlaces para compartir y notas relacionadas |
+| Edición | Borradores, vista previa, publicación inmediata o en fecha programada, reordenamiento y eliminación |
+| Identidad | Nombre del medio, logo, descripción, correo de contacto y enlaces sociales |
+| Publicidad | Popup, banner de portada o ambos, con imagen, textos, botón, demora y frecuencia |
+| Medios | Carga y reutilización de PNG, JPG, WebP y GIF de hasta 2 MB |
+| Archivo | Filtro por sección, búsqueda por palabra y páginas de resultados |
+| Boletín | Alta, exportación CSV y enlaces individuales de baja |
+| Visibilidad | HTML inicial de las notas, Open Graph, datos estructurados, RSS, sitemap y robots.txt |
+
+Los borradores y las notas con fecha futura quedan en el panel. Cuando llega la fecha programada, la nota aparece en la siguiente consulta. El primer artículo público de la lista editorial es la nota principal. El boletín registra suscripciones y permite exportarlas con sus enlaces de baja. Para enviar campañas, importá el CSV en tu plataforma de envío e incluí el enlace de baja individual. Definí `SITE_URL` antes de exportar para obtener enlaces absolutos.
+
+## Subir a GitHub
+
+Creá un repositorio vacío en GitHub. Si descargaste el ZIP, descomprimilo. Desde la carpeta `la-escena`:
+
+```bash
+git init -b main
+git add .
+git commit -m "Publicar La Escena"
+git remote add origin https://github.com/TU-USUARIO/TU-REPOSITORIO.git
+git push -u origin main
+```
+
+Si usás el archivo `.bundle`, clonalo primero con `git clone la-escena.bundle la-escena` y cambiá el remoto con `git remote set-url origin URL_DEL_REPOSITORIO`. El flujo de GitHub Actions corre las comprobaciones al abrir un pull request o hacer push.
+
+## Desplegar
+
+Usá un hosting que ejecute Node.js 24 con almacenamiento persistente. Configurá `npm ci` para instalar y `npm start` para iniciar. GitHub Pages sirve sitios estáticos y el panel necesita el servidor Node.js.
+
+| Variable | Uso |
+| --- | --- |
+| `PORT` | Puerto HTTP. Predeterminado 3000 |
+| `ADMIN_PASSWORD` | Contraseña del panel. Configurá un valor propio y largo |
+| `SITE_URL` | URL pública con HTTPS, por ejemplo `https://revista.example`. Habilita canonical, RSS, sitemap y enlaces completos de baja |
+| `DATA_DIR` | Ruta del volumen persistente. Predeterminado `./data` |
+
+Con Docker:
+
+```bash
+docker build -t la-escena .
+docker volume create la-escena-data
+docker run --rm -p 3000:3000 --env-file .env -e DATA_DIR=/app/data \
+  -v la-escena-data:/app/data la-escena
+```
+
+El almacenamiento local está pensado para **una instancia**. El directorio de datos contiene configuración editorial, suscripciones y archivos subidos. Hacé copias de seguridad de todo el directorio con el servicio detenido y restauralo con el servidor apagado. Las sesiones del panel duran ocho horas y se reinician al reiniciar el proceso. El panel tiene una cuenta administrativa.
+
+## Verificar
+
+```bash
+npm run check
+npm test
+```
+
+Antes de salir al público, reemplazá el contenido ficticio, cargá tu identidad y configurá los perfiles sociales y el correo de contacto. Revisá el texto de privacidad según el uso que hagas de los datos de suscripción.
