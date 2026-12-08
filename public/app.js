@@ -69,7 +69,7 @@ function information(page) {
   const contactLink = settings.contact ? '<a href="mailto:' + esc(settings.contact) + '">' + esc(settings.contact) + '</a>' : '';
   const pages = {
     contacto: ['Contacto', contactLink ? '<p>Para consultas editoriales, publicidad o rectificaciones, escribinos a ' + contactLink + '.</p>' : '<p>El equipo editorial todavía no configuró un correo de contacto.</p>'],
-    privacidad: ['Privacidad', '<p>Guardamos el correo que ingresás al suscribirte, la fecha del registro y un código de baja. Usamos esos datos para gestionar el boletín.</p><p>El panel usa una cookie de sesión. Si se activa el popup, el navegador puede guardar cuándo lo viste para respetar la frecuencia configurada.</p><p>Podés cancelar el boletín desde el enlace de baja incluido en cada envío.' + (contactLink ? ' Para consultas sobre tus datos, escribinos a ' + contactLink + '.' : '') + '</p>'],
+    privacidad: ['Privacidad', '<p>Guardamos el correo que ingresás al suscribirte, la fecha del registro y un código de baja. Usamos esos datos para gestionar el boletín.</p><p>Contamos vistas, clics e impresiones de forma agregada. Esos recuentos no guardan tu correo ni usan cookies de seguimiento.</p><p>El panel usa una cookie de sesión. Si se activa el popup, el navegador puede guardar cuándo lo viste para respetar la frecuencia configurada.</p><p>Podés cancelar el boletín desde el enlace de baja incluido en cada envío.' + (contactLink ? ' Para consultas sobre tus datos, escribinos a ' + contactLink + '.' : '') + '</p>'],
     baja: ['Baja del boletín', '<p>Confirmá que querés retirar tu correo de la lista.</p><button class="button" id="unsubscribe">Dar de baja</button><p class="notice" role="status"></p>']
   };
   const [title, content] = pages[page];
@@ -107,6 +107,68 @@ function adVideo(ad, compact = false) {
     '" muted playsinline ' + playback + '></video>';
 }
 const adMarkup = ad => (videoAsset(ad.image) ? adVideo(ad) : ad.image ? '<img class="ad-image" src="' + esc(ad.image) + '" alt="">' : '') + '<div class="ad-copy"><p class="eyebrow"><span></span> PUBLICIDAD</p><h2>' + esc(ad.title) + '</h2><p>' + esc(ad.description) + '</p>' + (ad.url ? '<a class="button" target="_blank" rel="noopener noreferrer sponsored" href="' + esc(ad.url) + '">' + esc(ad.button || 'Más información') + ' ' + icon('arrow') + '</a>' : '') + '</div>';
+const pendingStats = [];
+let statsTimer;
+let adObserver;
+const measuredActions = new Set(['instagram', 'tiktok', 'youtube', 'facebook']);
+
+function flushStats() {
+  clearTimeout(statsTimer);
+  statsTimer = undefined;
+  if (!pendingStats.length) return;
+  const body = JSON.stringify({ events: pendingStats.splice(0, 32) });
+  void fetch('/api/analytics', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body, keepalive: true
+  }).catch(() => {});
+  if (pendingStats.length) statsTimer = setTimeout(flushStats, 450);
+}
+
+function measure(type, target, placement) {
+  if (isAdmin || navigator.globalPrivacyControl || navigator.doNotTrack === '1') return;
+  pendingStats.push({ type, target, placement });
+  if (pendingStats.length >= 32) flushStats();
+  else statsTimer ??= setTimeout(flushStats, 450);
+}
+
+function measureAd(element, ad, placement) {
+  if (isAdmin) return;
+  element.dataset.analyticsAd = ad.id || '@general';
+  element.dataset.analyticsPlacement = placement;
+  adObserver ||= new IntersectionObserver(entries => {
+    for (const { target, intersectionRatio } of entries) {
+      if (intersectionRatio < .25 || !target.isConnected) continue;
+      adObserver.unobserve(target);
+      if (modal.open && !modal.contains(target)) {
+        modal.addEventListener('close', () => { if (target.isConnected) adObserver.observe(target); }, { once: true });
+        continue;
+      }
+      measure('impression', target.dataset.analyticsAd, target.dataset.analyticsPlacement);
+    }
+  }, { threshold: .25 });
+  adObserver.observe(element);
+}
+
+function measureClick(event) {
+  const link = event.target.closest('a[href]');
+  if (link) {
+    const ad = link.closest('[data-analytics-ad]');
+    if (ad) {
+      measure('ad_click', ad.dataset.analyticsAd, ad.dataset.analyticsPlacement);
+      return;
+    }
+    const url = new URL(link.href, location.href);
+    const social = link.closest('.social') && link.getAttribute('aria-label')?.toLowerCase();
+    if (social && measuredActions.has(social)) measure('action', social);
+    else if (url.protocol === 'mailto:') measure('action', 'email');
+    else if (url.hostname === 'wa.me') measure('action', 'whatsapp');
+    else if (link.getAttribute('href') === '#ultimas') measure('action', 'latest');
+    else if (url.origin === location.origin && (publicPath.test(url.pathname) || url.pathname === '/rss.xml')) {
+      measure('click', url.pathname.replace(/\/$/, '') || '/');
+    }
+  } else if (event.target.closest('#search')) measure('action', 'search');
+  else if (event.target.closest('#share')) measure('action', 'share');
+}
+
 function bannerCreative(ad) {
   if (!ad.image) return adMarkup(ad);
   if (videoAsset(ad.image)) return '<div class="compact-ad-video">' + adVideo(ad, true) +
@@ -156,6 +218,7 @@ function stickyAd(ad, preview = false) {
   root.append(bar);
   observer.observe(bar);
   activeDock = { bar, observer };
+  if (!preview) measureAd(content, ad, 'sticky');
 }
 function campaignSlots(campaigns) {
   const main = root.querySelector('main');
@@ -168,6 +231,7 @@ function campaignSlots(campaigns) {
     slot.setAttribute('aria-label', 'Publicidad');
     slot.innerHTML = ads.map(ad => '<div class="sponsored-card">' +
       (placement === 'top' ? bannerCreative(ad) : adMarkup(ad)) + '</div>').join('');
+    [...slot.children].forEach((card, i) => measureAd(card, ads[i], placement));
     if (placement === 'top') main.before(slot);
     else if (placement === 'below') main.append(slot);
     else rails[placement] = slot;
@@ -201,6 +265,8 @@ function scheduleAds(article, signal) {
   const scoped = (settings.campaigns || []).filter(ad => ad.targets.includes(target));
   campaignSlots(scoped);
   const general = settings.ad;
+  const banner = root.querySelector('.ad-banner');
+  if (banner) measureAd(banner, general, 'banner');
   const popups = scoped.filter(ad => adPlacements(ad).includes('popup') && canShowAd(ad, 'popup'));
   if (general.enabled && ['popup', 'both'].includes(general.placement || 'popup') && canShowAd(general, 'popup')) popups.unshift(general);
   const started = Date.now();
@@ -212,7 +278,8 @@ function scheduleAds(article, signal) {
       if (canceled()) return;
       if (modal.open) { modal.addEventListener('close', show, { once: true, signal }); return; }
       if (!canShowAd(ad, 'popup', true)) { nextPopup(); return; }
-      openModal(adMarkup(ad), ad.id ? 'ad-dialog campaign-popup' : 'ad-dialog', 'Publicidad');
+      openModal('<div class="measured-popup">' + adMarkup(ad) + '</div>', ad.id ? 'ad-dialog campaign-popup' : 'ad-dialog', 'Publicidad');
+      measureAd(modal.querySelector('.measured-popup'), ad, 'popup');
       modal.addEventListener('close', () => setTimeout(nextPopup, 250), { once: true, signal });
     }
     setTimeout(show, Math.max(0, started + ad.delay * 1000 - Date.now()));
@@ -482,7 +549,8 @@ const workspaceViews = {
   publicidad: ['Publicidad', 'Gestioná campañas, popups y banners por sección.', '◇'],
   identidad: ['Identidad y redes', 'Editá el nombre, el logo y los enlaces de tu medio.', '✦'],
   usuarios: ['Usuarios y roles', 'Creá cuentas y administrá los permisos del equipo.', '◎'],
-  boletin: ['Boletín', 'Consultá y descargá los suscriptores.', '✉︎']
+  boletin: ['Boletín', 'Consultá y descargá los suscriptores.', '✉︎'],
+  estadisticas: ['Estadísticas', 'Consultá visitas, clics y rendimiento publicitario.', '▥']
 };
 const editableViews = ['notas', 'publicidad', 'identidad'];
 
@@ -590,11 +658,34 @@ function buildWorkspace(views, actor) {
           (isManager ? 'Subir imagen o video' : 'Subir imagen') + '<input id="media-upload" type="file" accept="' +
           (isManager ? adAccept : imageAccept) + '"></label></div><p class="notice" id="media-status" role="status"></p><div id="workspace-media" class="media-grid"></div></section>')}
         ${isManager ? workspacePanel('usuarios', '<section class="panel" id="accounts"><details class="editor"><summary>＋ Nueva cuenta</summary>' + accountForm() + '</details><div class="account-list"></div><p class="notice account-notice" role="status"></p></section>') +
-          workspacePanel('boletin', '<section class="panel workspace-subscribers"><div><h2>Suscripciones</h2><strong>' + settings.subscriberCount + '</strong></div><a class="button" href="/api/admin/subscribers.csv">Descargar CSV ' + icon('arrow') + '</a></section>') : ''}
+          workspacePanel('boletin', '<section class="panel workspace-subscribers"><div><h2>Suscripciones</h2><strong>' + settings.subscriberCount + '</strong></div><a class="button" href="/api/admin/subscribers.csv">Descargar CSV ' + icon('arrow') + '</a></section>') +
+          statisticsPanel() : ''}
         <p class="workspace-feedback notice" role="status"></p>
       </div>
     </div></main>`;
 }
+const statsNumber = new Intl.NumberFormat('es-AR');
+const statsLabels = { views: 'Vistas de página', clicks: 'Clics en contenido', impressions: 'Impresiones de anuncios', adClicks: 'Clics en anuncios' };
+const statsGroups = { notes: 'Notas', pages: 'Páginas y secciones', actions: 'Enlaces y acciones', ads: 'Publicidad' };
+
+function statisticsPanel() {
+  return workspacePanel('estadisticas', `<section class="panel stats-panel">
+    <div class="workspace-section-heading"><div><h2>Actividad del portal</h2><p>Los recuentos empiezan a partir de la activación de esta función.</p></div>
+      <label>Período<select id="statistics-days"><option value="7">Últimos 7 días</option><option value="30" selected>Últimos 30 días</option><option value="90">Últimos 90 días</option></select></label>
+    </div>
+    <p class="notice" id="statistics-status" role="status"></p>
+    <div id="statistics-totals" class="statistics-totals"></div>
+    <details class="statistics-history"><summary>Ver actividad por día</summary><div id="statistics-history"></div></details>
+  </section>
+  <section class="panel stats-panel">
+    <div class="workspace-section-heading"><h2>Detalle por contenido</h2>
+      <label>Mostrar<select id="statistics-group">${options(statsGroups, 'notes')}</select></label>
+    </div>
+    <div id="statistics-detail"></div>
+    <p class="statistics-caption">Una vista se cuenta al abrir la página. Una impresión se registra cuando el anuncio entra en pantalla. Los recuentos incluyen acciones repetidas.</p>
+  </section>`);
+}
+
 function admin() {
   const { actor } = settings;
   const isManager = actor.role === 'admin';
@@ -616,6 +707,54 @@ function admin() {
   const mediaGrid = workspace.querySelector('#workspace-media');
   let dirty = false;
   let activeView = '';
+  const stats = isManager ? workspace.querySelector('#estadisticas') : null;
+  let statistics;
+  let statsRequest = 0;
+  function renderStatistics() {
+    if (!statistics) return;
+    const format = value => statsNumber.format(value);
+    stats.querySelector('#statistics-totals').innerHTML = Object.entries(statsLabels).map(([key, label]) =>
+      '<div><strong>' + format(statistics.totals[key]) + '</strong><span>' + label + '</span></div>').join('');
+    stats.querySelector('#statistics-history').innerHTML = '<div class="statistics-table"><table><thead><tr><th>Fecha</th><th>Vistas</th><th>Clics en contenido</th><th>Impresiones</th><th>Clics en anuncios</th></tr></thead><tbody>' +
+      [...statistics.series].reverse().map(row => '<tr><th scope="row">' + esc(row.day.split('-').reverse().join('/')) +
+        '</th><td>' + format(row.views) + '</td><td>' + format(row.clicks) + '</td><td>' + format(row.impressions) +
+        '</td><td>' + format(row.adClicks) + '</td></tr>').join('') + '</tbody></table></div>';
+    const group = stats.querySelector('#statistics-group').value;
+    const ads = group === 'ads';
+    const entries = statistics.entries.filter(row => row.group === group).sort((a, b) =>
+      ads ? b.adClicks - a.adClicks || b.impressions - a.impressions : b.clicks - a.clicks || b.views - a.views);
+    const detail = stats.querySelector('#statistics-detail');
+    if (!entries.length) {
+      detail.innerHTML = '<p class="workspace-empty">Todavía no hay actividad de este tipo en el período elegido.</p>';
+      return;
+    }
+    const headers = ads ? '<th>Ubicación</th><th>Impresiones</th><th>Clics</th><th>CTR</th>' :
+      (group === 'actions' ? '' : '<th>Vistas</th>') + '<th>Clics</th>';
+    const rows = entries.map(row => '<tr><th scope="row">' + esc(row.label) + '</th>' + (ads
+      ? '<td>' + esc(campaignFormats[row.placement] || 'Banner de portada') + '</td><td>' + format(row.impressions) + '</td><td>' +
+        format(row.adClicks) + '</td><td>' + (row.impressions ? statsNumber.format(Math.round(row.adClicks * 1000 / row.impressions) / 10) + ' %' : '—') + '</td>'
+      : (group === 'actions' ? '' : '<td>' + format(row.views) + '</td>') + '<td>' + format(row.clicks) + '</td>') + '</tr>');
+    detail.innerHTML = '<div class="statistics-table"><table><thead><tr><th scope="col">' + statsGroups[group] +
+      '</th>' + headers + '</tr></thead><tbody>' + rows.join('') + '</tbody></table></div>';
+  }
+  async function refreshStatistics() {
+    const attempt = ++statsRequest;
+    const status = stats.querySelector('#statistics-status');
+    status.textContent = 'Cargando estadísticas…';
+    try {
+      const result = await request('/api/admin/analytics?days=' + stats.querySelector('#statistics-days').value);
+      if (attempt !== statsRequest) return;
+      statistics = result;
+      renderStatistics();
+      status.textContent = '';
+    } catch (error) {
+      if (attempt === statsRequest) status.textContent = error.message;
+    }
+  }
+  if (stats) {
+    stats.querySelector('#statistics-days').onchange = refreshStatistics;
+    stats.querySelector('#statistics-group').onchange = renderStatistics;
+  }
   let loadMediaRequest = 0;
 
   function syncSave() {
@@ -642,6 +781,7 @@ function admin() {
     feedback.textContent = '';
     syncSave();
     if (view === 'medios') void refreshMedia();
+    if (view === 'estadisticas') void refreshStatistics();
     if (focus) {
       heading.focus({ preventScroll: true });
       window.scrollTo({ top: 0, behavior: 'instant' });
@@ -895,6 +1035,7 @@ function renderPublic() {
   route = getRoute(location);
   selected = route[0] === 'seccion' && Object.hasOwn(sections, route[1]) ? sections[route[1]] : '';
   pageAds?.abort();
+  adObserver?.disconnect();
   removeDock();
   if (modal.open) modal.close();
   pageAds = new AbortController();
@@ -917,6 +1058,7 @@ function renderPublic() {
     try {
       await request('/api/newsletter', 'POST', { email: new FormData(signup).get('email') });
       signup.reset();
+      measure('action', 'newsletter');
       status.textContent = 'Recibimos tu solicitud.';
     } catch (error) { status.textContent = error.message; }
   };
@@ -929,7 +1071,10 @@ function renderPublic() {
       status.textContent = 'Tu baja quedó confirmada.';
     } catch (error) { status.textContent = error.message; }
   };
-  if (route[0] !== 'baja') scheduleAds(article, pageAds.signal);
+  if (route[0] !== 'baja') {
+    measure('view', location.pathname.replace(/\/$/, '') || '/');
+    scheduleAds(article, pageAds.signal);
+  }
 }
 
 function positionPage(url, restore) {
@@ -1013,12 +1158,17 @@ document.addEventListener('click', event => {
 document.addEventListener('submit', event => {
   if (event.defaultPrevented || !event.target.matches('.archive-filter')) return;
   event.preventDefault();
+  measure('action', 'search-submit');
   const url = new URL(event.target.action);
   url.search = new URLSearchParams(new FormData(event.target));
   document.querySelector('#navigation-error')?.remove();
   void navigate(url);
 });
 if (!isAdmin) {
+  document.addEventListener('click', measureClick);
+  document.addEventListener('auxclick', event => { if (event.button === 1) measureClick(event); });
+  window.addEventListener('pagehide', flushStats);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) flushStats(); });
   history.scrollRestoration = 'manual';
   window.addEventListener('popstate', () => {
     const url = new URL(location.href);

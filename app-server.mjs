@@ -7,6 +7,7 @@ import { runtime } from './runtime.mjs';
 import { mediaTypes } from './media.mjs';
 import template, { bootScript } from './template.mjs';
 import { siteIcon } from './identity.mjs';
+import { analyticsCounters, analyticsDay, analyticsReport, analyticsStart } from './analytics.mjs';
 import { accountChanges, accountView, passwordMatches, username } from './accounts.mjs';
 
 export const password = process.env.ADMIN_PASSWORD || randomBytes(12).toString('hex');
@@ -14,7 +15,7 @@ const productionHost = process.env.VERCEL_PROJECT_PRODUCTION_URL;
 const siteUrl = process.env.SITE_URL || (productionHost && 'https://' + productionHost);
 const site = siteUrl ? new URL(siteUrl).origin : '';
 if (site && !/^https?:\/\//.test(site)) throw new Error('SITE_URL debe empezar con http:// o https://.');
-const { store, sessions, limits, media } = await runtime(process.env);
+const { store, sessions, limits, media, analytics } = await runtime(process.env);
 const mime = { html: 'text/html; charset=utf-8', css: 'text/css; charset=utf-8', js: 'text/javascript; charset=utf-8', ...mediaTypes };
 const json = 'application/json; charset=utf-8';
 const sessionLife = 8 * 3600000;
@@ -116,14 +117,14 @@ function setCookie(req, token, age) {
   return { 'Set-Cookie': cookieKey + '=' + token + '; Path=/; HttpOnly; SameSite=Strict; Max-Age=' + age + (secure ? '; Secure' : '') };
 }
 const hash = value => createHash('sha256').update(value).digest();
-async function payload(req) {
+async function payload(req, maxSize = 4_000_000) {
   if (!req.headers['content-type']?.startsWith('application/json')) throw new ResponseError(415, 'Se esperaba un formulario JSON.');
-  if (Number(req.headers['content-length']) > 4_000_000) throw new ResponseError(413, 'El formulario supera el tamaño permitido.');
+  if (Number(req.headers['content-length']) > maxSize) throw new ResponseError(413, 'El formulario supera el tamaño permitido.');
   const chunks = [];
   let size = 0;
   for await (const chunk of req.iterator({ destroyOnReturn: false })) {
     size += chunk.length;
-    if (size > 4_000_000) { req.resume(); throw new ResponseError(413, 'El formulario supera el tamaño permitido.'); }
+    if (size > maxSize) { req.resume(); throw new ResponseError(413, 'El formulario supera el tamaño permitido.'); }
     chunks.push(chunk);
   }
   try { return JSON.parse(Buffer.concat(chunks).toString()); }
@@ -165,6 +166,16 @@ export async function handleRequest(req, res, requestPath = new URL(req.url, 'ht
       if (session) await sessions.remove(session.key);
       return send(res, 200, { ok: true }, json, setCookie(req, '', 0));
     }
+    if (path === '/api/analytics' && method === 'POST') {
+      if (req.headers.dnt === '1' || req.headers['sec-gpc'] === '1') return send(res, 202, { ok: true });
+      if (Number(req.headers['content-length']) > 8192) throw new ResponseError(413, 'El lote de estadísticas es demasiado grande.');
+      const events = (await payload(req, 8192))?.events;
+      if (!Array.isArray(events) || !events.length || events.length > 32) throw new ResponseError(400, 'Lote de estadísticas inválido.');
+      await throttle(req, 'analytics', 180);
+      const rows = analyticsCounters(events, await store.get());
+      if (rows.length) await analytics.add(analyticsDay(), rows);
+      return send(res, 202, { ok: true });
+    }
     if (path === '/api/newsletter' && method === 'POST') {
       await throttle(req, 'newsletter', 20);
       const address = email((await payload(req))?.email);
@@ -186,8 +197,13 @@ export async function handleRequest(req, res, requestPath = new URL(req.url, 'ht
     }
     const actor = session?.account;
     if (path.startsWith('/api/admin/') && !actor) throw new ResponseError(401, 'Ingresá al panel para continuar.');
-    if (['/api/admin/accounts', '/api/admin/subscribers.csv'].includes(path) && actor.role !== 'admin') {
+    if (['/api/admin/accounts', '/api/admin/subscribers.csv', '/api/admin/analytics'].includes(path) && actor.role !== 'admin') {
       throw new ResponseError(403, 'Esta función requiere un administrador.');
+    }
+    if (path === '/api/admin/analytics' && method === 'GET') {
+      const days = Number(new URL(req.url, 'http://localhost').searchParams.get('days'));
+      const period = [7, 30, 90].includes(days) ? days : 30;
+      return send(res, 200, analyticsReport(await analytics.read(analyticsStart(analyticsDay(), period)), period));
     }
     if (path === '/api/admin/accounts' && method === 'GET') {
       return send(res, 200, (await store.get()).accounts.map(accountView));

@@ -15,6 +15,16 @@ CREATE TABLE IF NOT EXISTS escena_throttles (
   hits integer NOT NULL,
   expires_at timestamptz NOT NULL
 );
+CREATE TABLE IF NOT EXISTS escena_analytics (
+  day date NOT NULL,
+  type text NOT NULL,
+  target text NOT NULL,
+  placement text NOT NULL,
+  category text NOT NULL,
+  label text NOT NULL,
+  total bigint NOT NULL,
+  PRIMARY KEY (day, type, target, placement, category)
+);
 CREATE TABLE IF NOT EXISTS escena_media (
   filename text PRIMARY KEY,
   url text NOT NULL
@@ -97,6 +107,25 @@ export function openPostgres(connectionString) {
       },
       async reset(key) {
         await query('DELETE FROM escena_throttles WHERE key = $1', [key]);
+      }
+    },
+    analytics: {
+      async add(day, rows) {
+        await query(`
+          INSERT INTO escena_analytics (day, type, target, placement, category, label, total)
+          SELECT $1::date, type, target, placement, "group", label, total
+          FROM jsonb_to_recordset($2::jsonb) AS event(type text, target text, placement text, "group" text, label text, total bigint)
+          ORDER BY type, target, placement, "group"
+          ON CONFLICT (day, type, target, placement, category) DO UPDATE
+          SET total = escena_analytics.total + excluded.total, label = excluded.label
+        `, [day, JSON.stringify(rows)]);
+      },
+      async read(since) {
+        const result = await query(`
+          SELECT to_char(day, 'YYYY-MM-DD') AS day, type, target, placement, category AS "group", label, total
+          FROM escena_analytics WHERE day >= $1
+        `, [since]);
+        return result.rows.map(row => ({ ...row, total: Number(row.total) }));
       }
     },
     media: {

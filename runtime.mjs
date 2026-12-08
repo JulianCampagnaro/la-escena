@@ -2,6 +2,7 @@ import { resolve, join } from 'node:path';
 import { loadStore } from './editorial.mjs';
 import { blobMedia, localMedia } from './media.mjs';
 import { openPostgres } from './postgres.mjs';
+import { localAnalytics } from './analytics.mjs';
 
 function localAccess() {
   const sessions = new Map();
@@ -48,8 +49,8 @@ export async function runtime(env) {
   if (databaseUrl || blob) {
     if (!databaseUrl || !blob) throw new Error('Para usar almacenamiento remoto conectá Postgres y Vercel Blob.');
     const database = openPostgres(databaseUrl);
-    return { store: database, sessions: database.sessions, limits: database.limits, media: blobMedia(database.media, blob) };
+    return { store: database, sessions: database.sessions, limits: database.limits, analytics: database.analytics, media: blobMedia(database.media, blob) };
   }
   const directory = resolve(env.DATA_DIR || 'data');
-  return { store: await loadStore(directory), media: localMedia(join(directory, 'media')), ...localAccess() };
+  return { store: await loadStore(directory), analytics: await localAnalytics(join(directory, 'analytics')), media: localMedia(join(directory, 'media')), ...localAccess() };
 }

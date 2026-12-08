@@ -92,6 +92,23 @@ test('Portal completo: acceso, edición, medios, identidad, campañas, boletín 
     const published = await (await app.request('/api/settings')).json();
     assert.deepEqual(published.articles.map(article => article.id), ['publicada', 'programada']);
     assert.deepEqual(published.campaigns[0].placements, ['popup', 'left', 'below']);
+    const events = [
+      { type: 'view', target: '/nota/publicada' },
+      { type: 'click', target: '/nota/publicada' },
+      { type: 'click', target: '/nota/publicada' },
+      { type: 'view', target: '/nota/borrador' },
+      { type: 'impression', target: 'pub-tv', placement: 'left' },
+      { type: 'ad_click', target: 'pub-tv', placement: 'left' },
+      { type: 'ad_click', target: 'pub-tv', placement: 'right' }
+    ];
+    assert.equal((await app.request('/api/analytics', json('POST', { events }))).status, 202);
+    assert.equal((await app.request('/api/analytics', json('POST', { events }, { 'Sec-GPC': '1' }))).status, 202);
+    assert.equal((await app.request('/api/admin/analytics')).status, 401);
+    const stats = await (await app.request('/api/admin/analytics?days=7', { headers: auth })).json();
+    assert.equal(stats.series.length, 7);
+    assert.deepEqual(stats.totals, { views: 1, clicks: 2, impressions: 1, adClicks: 1 });
+    assert.ok(stats.entries.some(row => row.group === 'ads' && row.label === 'Campaña TV' && row.placement === 'left'));
+
     assert.equal((await app.request('/nota/borrador')).status, 404);
     assert.equal((await app.request('/nota/futura')).status, 404);
     for (const feed of ['/rss.xml', '/sitemap.xml']) {
@@ -157,6 +174,7 @@ test('Cuentas editoriales: permisos, borradores propios y revocación de sesione
       assert.equal((await app.request('/api/admin/accounts', { headers })).status, 403);
       assert.equal((await app.request('/api/admin/accounts', json('POST', {}, headers))).status, 403);
       assert.equal((await app.request('/api/admin/subscribers.csv', { headers })).status, 403);
+      assert.equal((await app.request('/api/admin/analytics', { headers })).status, 403);
     }
     assert.deepEqual((await get(author)).articles, []);
     const draft = { id: 'borrador-de-autora', title: 'Borrador de autora', category: 'TV', status: 'draft' };

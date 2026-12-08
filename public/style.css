@@ -355,3 +355,20 @@ footer nav a:hover{color:#fff;text-decoration:underline}
   .ad-explainer{grid-template-columns:1fr;gap:8px}
   .sticky-content .ad-video{max-height:min(75px,18dvh)}
 }
+
+.stats-panel+.stats-panel{margin-top:14px}
+.stats-panel .workspace-section-heading label{min-width:160px;margin:0}
+.statistics-totals{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.statistics-totals>div{display:grid;gap:5px;background:var(--wash);padding:13px;border-radius:10px}
+.statistics-totals strong{font-size:clamp(23px,3vw,34px);letter-spacing:-.04em;color:var(--purple-dark)}
+.statistics-totals span,.statistics-caption{font-size:12px;color:var(--muted)}
+.statistics-table{overflow:auto}
+.statistics-table table{width:100%;border-collapse:collapse;font-size:13px;text-align:left}
+.statistics-table th,.statistics-table td{padding:11px 9px;border-bottom:1px solid var(--workspace-border)}
+.statistics-table td{white-space:nowrap;font-variant-numeric:tabular-nums}
+.statistics-table thead{background:var(--wash)}
+.statistics-caption{margin:14px 0 0}
+@media(max-width:680px){.statistics-totals{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.statistics-history{margin-top:14px}
+.statistics-history summary{cursor:pointer;color:var(--purple-dark);font-size:13px;font-weight:750}
+.statistics-history .statistics-table{margin-top:8px}

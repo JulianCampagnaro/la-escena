@@ -36,6 +36,12 @@ El panel abre en **Resumen**, con accesos a las tareas según tu rol. **Notas** 
 
 Podés cambiar de pantalla mientras estás editando. **Guardar cambios** guarda juntos los cambios pendientes de notas, publicidad e identidad. Las cuentas se guardan desde su propio formulario y las imágenes se suben en el momento.
 
+## Estadísticas
+
+Desde el acceso de administrador, abrí **Estadísticas** para consultar los últimos 7, 30 o 90 días. El detalle separa notas, páginas, acciones y publicidad. Las visitas y los clics son recuentos de eventos, no de personas únicas. La publicidad se agrupa por campaña y ubicación, y muestra impresiones, clics y CTR (clics divididos por impresiones).
+
+Los eventos se agregan por día en hora argentina y se guardan en Postgres o en el directorio local de datos. Se cuentan desde el despliegue de la función, sin reconstruir períodos anteriores. Los recuentos no guardan consultas, correos ni identificadores de visitante. El navegador puede bloquear el envío o indicar que prefiere no participar.
+
 ## Cuentas y roles editoriales
 
 Entrá a `/admin` con la contraseña `ADMIN_PASSWORD` y dejá vacío el campo **Usuario** para usar el acceso principal. En **Usuarios y roles → Nueva cuenta**, elegí un usuario, nombre visible, rol y contraseña inicial de 12 caracteres como mínimo. Cada integrante entra en `/admin` con sus propios datos.

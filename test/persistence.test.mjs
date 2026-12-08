@@ -51,6 +51,11 @@ test('Postgres conserva estado y sesión entre instancias y serializa escrituras
     await first.limits.reset('login:pruebas');
     assert.equal(await first.limits.increment('login:pruebas'), 1);
     assert.equal(await second.limits.increment('login:pruebas'), 2);
+    const day = '2026-01-01';
+    const event = { type: 'view', target: '/prueba-' + revision, placement: '', group: 'pages', label: 'Prueba', total: 1 };
+    await Promise.all([first.analytics.add(day, [event]), second.analytics.add(day, [event])]);
+    const measured = (await second.analytics.read(day)).find(row => row.target === event.target);
+    assert.deepEqual(measured, { ...event, day, total: 2 });
     await first.media.add('portada.webp', 'https://example.invalid/portada.webp');
     assert.equal(await second.media.find('portada.webp'), 'https://example.invalid/portada.webp');
   } finally {
