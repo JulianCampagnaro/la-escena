@@ -27,7 +27,7 @@ export function html(template, path, config, site) {
   const loadingBrand = config.logo
     ? '<img src="' + escape(config.logo) + '" alt="' + escape(config.name) + '">'
     : '<span class="brand-icon" aria-hidden="true">✦</span><span>' + escape(config.name) + '</span>';
-  const loader = '<div id="page-loader" class="page-loader" role="status" hidden><div class="page-loader-brand">' +
+  const loader = '<div id="navigation-progress" aria-hidden="true" hidden></div><div id="page-loader" class="page-loader" role="status" hidden><div class="page-loader-brand">' +
     loadingBrand + '</div><span>Cargando…</span><span class="loading-track" aria-hidden="true"></span></div>';
   const fallback = '<header class="wrap"><a href="/">' + escape(config.name) + '</a></header><main class="wrap inner"><h1>' + escape(title || config.name) + '</h1>' +
     (article ? '<p>' + escape(description) + '</p>' + article.body.split(/\n+/).map(p => '<p>' + escape(p) + '</p>').join('') : '') +

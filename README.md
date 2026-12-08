@@ -22,7 +22,7 @@ Entrá a [la portada](http://localhost:3000) o al [panel editorial](http://local
 | Notas | Autoría, etiquetas, bajada, cuerpo, foto, texto alternativo, crédito, enlaces para compartir y notas relacionadas |
 | Edición | Borradores, vista previa, publicación inmediata o en fecha programada, reordenamiento y eliminación |
 | Identidad | Nombre del medio, logo, descripción, correo de contacto y enlaces sociales. El logo también aparece en el acceso privado y durante la navegación entre pantallas |
-| Publicidad | Popup general, banner de portada y campañas por sección con popup o barra inferior plegable |
+| Publicidad | Popups consecutivos, banners de portada, laterales, espacios debajo del contenido y barra plegable |
 | Medios | Carga y reutilización de PNG, JPG, WebP y GIF de hasta 2 MB |
 | Archivo | Filtro por sección, búsqueda por palabra y páginas de resultados |
 | Boletín | Alta, exportación CSV y enlaces individuales de baja |
@@ -32,12 +32,14 @@ Los borradores y las notas con fecha futura quedan en el panel. Cuando llega la 
 
 ## Configurar publicidad por sección
 
-En `/admin`, abrí **Campañas por sección → Nueva campaña**. Elegí el formato y marcá la portada o las secciones donde querés mostrarlo. Marcar una sección incluye sus notas. Cargá la pieza, agregá el enlace si corresponde, indicá la demora y frecuencia, previsualizá el resultado y activá la campaña antes de guardar. Con 0 segundos, se muestra al cargar la página.
+En `/admin`, abrí **Campañas por sección → Nueva campaña**. Marcá una o más ubicaciones y elegí las páginas de destino. Marcar una sección incluye sus notas. Cargá la pieza, previsualizá cada ubicación, activá la campaña y guardá.
 
-- **Popup de entrada**. Imagen vertical recomendada de **600 × 900 px**. Se muestra encima de la página y se cierra con la X.
-- **Barra inferior plegable**. Imagen horizontal recomendada de **970 × 250 px**, o **640 × 160 px** para una pieza más baja en celular. La barra se puede plegar, volver a abrir o cerrar.
+- **Popup de entrada.** Se recomienda una pieza vertical de **600 × 900 px**. Si el popup general está activo y corresponde mostrarlo, va primero. Después aparecen los popups de campaña en el orden del panel, de a uno, al cerrar el anterior. Usá **Subir en la lista** para cambiar el orden.
+- **Laterales izquierdo y derecho.** Se recomienda una pieza de **300 × 600 px**. En pantallas angostas, los laterales se acomodan debajo del contenido.
+- **Debajo del contenido.** Se recomienda una pieza horizontal de **970 × 250 px**. Pueden aparecer varias campañas.
+- **Barra inferior plegable.** Se recomienda **970 × 250 px** o **640 × 160 px** para una pieza más baja en celular. Se muestra la primera campaña elegible para la barra.
 
-Subí PNG, JPG, WebP o GIF de hasta 2 MB. Las dimensiones son recomendaciones y el anuncio se ajusta a la pantalla. Podés usar ambos formatos en una misma sección. Si hay varias campañas activas del mismo formato para una sección, se usa la primera de la lista. El popup de sección tiene prioridad sobre el general.
+Podés cargar PNG, JPG, WebP o GIF de hasta 2 MB. La demora y la frecuencia aplican a los popups y a la barra plegable. Los espacios de la página muestran los anuncios al cargar.
 
 ## Subir a GitHub
 

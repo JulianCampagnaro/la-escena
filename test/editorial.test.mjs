@@ -68,3 +68,14 @@ test('Las campañas activas requieren destinos y conservan la frecuencia al volv
   assert.deepEqual(publicSettings(saved).campaigns.map(item => item.targets), [['tv']]);
   assert.equal(normalize(saved, saved).campaigns[0].revision, saved.campaigns[0].revision);
 });
+
+test('Una campaña admite varias ubicaciones y conserva campañas anteriores', () => {
+  const campaign = { id: 'campana-tv', enabled: true, title: 'Anuncio', placement: 'popup', targets: ['tv'] };
+  const previous = normalize({ ...initial, campaigns: [campaign] }, initial);
+  const edited = normalize({
+    ...previous, campaigns: [{ ...campaign, placements: ['below', 'right', 'popup', 'popup'] }]
+  }, previous);
+  assert.deepEqual(edited.campaigns[0].placements, ['popup', 'right', 'below']);
+  assert.deepEqual(publicSettings(edited).campaigns[0].placements, ['popup', 'right', 'below']);
+  assert.throws(() => normalize({ ...initial, campaigns: [{ ...campaign, placements: [] }] }, initial), /ubicación/);
+});

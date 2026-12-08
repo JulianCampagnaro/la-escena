@@ -13,3 +13,9 @@ export function published(articles, now = Date.now()) {
     (article.status === 'scheduled' && Date.parse(article.publishedAt) <= now)
   );
 }
+
+export const campaignPlacements = ['popup', 'left', 'right', 'below', 'sticky'];
+
+export function adPlacements(ad) {
+  return Array.isArray(ad.placements) ? ad.placements : [ad.placement || 'popup'];
+}

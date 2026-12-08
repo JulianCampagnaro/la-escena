@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { demo, published, sections } from './public/content.js';
+import { adPlacements, campaignPlacements, demo, published, sections } from './public/content.js';
 
 export const mediaPattern = /^\/media\/([a-f0-9]{64})\.(png|jpg|webp|gif)$/;
 const samplePattern = /^\/img\/(portada|tv|pareja|musica)\.webp$/;
@@ -32,16 +32,21 @@ export const email = value => {
   return address;
 };
 
-function normalizeAd(ad, previous) {
+function normalizeAd(ad, previous, placements) {
   if (ad.enabled && !clean(ad.title, 100)) throw new Error('Agregá un título para activar la publicidad.');
   const nextAd = {
-    enabled: !!ad.enabled, placement: ['popup', 'banner', 'both', 'sticky'].includes(ad.placement) ? ad.placement : 'popup',
+    enabled: !!ad.enabled, placement: ['banner', 'both', ...campaignPlacements].includes(ad.placement) ? ad.placement : 'popup',
     title: clean(ad.title, 100), description: clean(ad.description, 500), image: image(ad.image),
     url: link(ad.url), button: clean(ad.button, 50), delay: Math.max(0, Math.min(60, Number(ad.delay) || 0)),
     frequency: ['session', 'day', 'always'].includes(ad.frequency) ? ad.frequency : 'session'
   };
   nextAd.targets = Array.isArray(ad.targets) ? [...new Set(ad.targets.filter(target => ['inicio', ...Object.keys(sections)].includes(target)))].sort() : [];
-  nextAd.revision = JSON.stringify({ ...previous, id: undefined, targets: previous?.targets || [], revision: undefined }) === JSON.stringify(nextAd) ? previous?.revision : randomBytes(8).toString('hex');
+  if (placements) nextAd.placements = placements;
+  const unchanged = previous && Object.entries(nextAd).every(([key, value]) => {
+    const prior = key === 'placements' ? adPlacements(previous) : key === 'targets' ? previous.targets || [] : previous[key];
+    return JSON.stringify(prior) === JSON.stringify(value);
+  });
+  nextAd.revision = unchanged ? previous.revision : randomBytes(8).toString('hex');
   return nextAd;
 }
 
@@ -76,9 +81,12 @@ export function normalize(input, current) {
     const id = clean(campaign.id, 80);
     if (!/^[a-z0-9-]+$/.test(id) || campaignIds.has(id)) throw new Error('Identificador de campaña inválido.');
     campaignIds.add(id);
-    if (!['popup', 'sticky'].includes(campaign.placement)) throw new Error('Elegí el formato de la campaña.');
+    const requested = adPlacements(campaign);
+    if (requested.some(format => !campaignPlacements.includes(format))) throw new Error('Elegí un formato válido para la campaña.');
+    const placements = campaignPlacements.filter(format => requested.includes(format));
+    if (campaign.enabled && !placements.length) throw new Error('Elegí al menos una ubicación para activar la campaña.');
     const previous = current.campaigns.find(item => item.id === id);
-    const next = normalizeAd(campaign, previous);
+    const next = normalizeAd({ ...campaign, placement: placements[0] }, previous, placements);
     if (next.enabled && !next.targets.length) throw new Error('Seleccioná al menos una sección o la portada para activar la campaña.');
     return { ...next, id };
   });

@@ -1,4 +1,4 @@
-import { demo, sections } from "/content.js";
+import { adPlacements, campaignPlacements, demo, sections } from "/content.js";
 const root = document.querySelector('#app');
 const modal = document.querySelector('#modal');
 const icons = { search: '<circle cx="10.8" cy="10.8" r="6.4"/><path d="m16 16 4 4"/>', arrow: '<path d="M4 12h15m-6-6 6 6-6 6"/>', Instagram: '<rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><path d="M17.5 6.5h.01"/>', TikTok: '<path d="M14 3v13a4 4 0 1 1-4-4m4-9c0 4 2.5 6 6 6"/>', YouTube: '<rect x="3" y="5" width="18" height="14" rx="4"/><path d="m10 9 5 3-5 3z"/>', Facebook: '<path d="M14 21V11h4m-7 0h3V7c0-2 1-3 3-3h2"/>', menu: '<path d="M4 6h16M4 12h16M4 18h16"/>', close: '<path d="m6 6 12 12M18 6 6 18"/>' };
@@ -114,30 +114,69 @@ function stickyAd(ad, preview = false) {
   document.querySelector('.sticky-ad')?.remove();
   root.append(bar);
 }
-function scheduleAd(article) {
+function campaignSlots(campaigns) {
+  const main = root.querySelector('main');
+  const rails = {};
+  for (const placement of ['left', 'right', 'below']) {
+    const ads = campaigns.filter(ad => adPlacements(ad).includes(placement));
+    if (!ads.length) continue;
+    const slot = document.createElement('aside');
+    slot.className = 'sponsored-slot sponsored-' + placement;
+    slot.setAttribute('aria-label', 'Publicidad');
+    slot.innerHTML = ads.map(ad => '<div class="sponsored-card">' + adMarkup(ad) + '</div>').join('');
+    if (placement === 'below') main.append(slot);
+    else rails[placement] = slot;
+  }
+  if (rails.left || rails.right) {
+    const layout = document.createElement('div');
+    layout.className = 'sponsored-layout';
+    main.before(layout);
+    if (rails.left) layout.append(rails.left);
+    layout.append(main);
+    if (rails.right) layout.append(rails.right);
+  }
+}
+function canShowAd(ad, format, record = false) {
+  if (ad.frequency === 'always') return true;
+  const key = 'la-escena-ad-' + (ad.id ? ad.id + '-' : '') + (ad.revision || 'default');
+  const primary = !ad.id || adPlacements(ad)[0] === format;
+  try {
+    const storage = ad.frequency === 'day' ? localStorage : sessionStorage;
+    const slotKey = primary ? key : key + '-' + format;
+    const previous = Number(storage.getItem(slotKey));
+    if ((ad.frequency === 'session' && previous) || (ad.frequency === 'day' && Date.now() - previous < 86400000)) return false;
+    if (record) storage.setItem(slotKey, Date.now());
+  } catch {}
+  return true;
+}
+function scheduleAds(article) {
   const target = !route.length ? 'inicio' : route[0] === 'seccion' && selected ? route[1] :
     Object.keys(sections).find(key => sections[key] === article?.category);
   const scoped = (settings.campaigns || []).filter(ad => ad.targets.includes(target));
+  campaignSlots(scoped);
   const general = settings.ad;
-  const popup = scoped.find(ad => ad.placement === 'popup') ||
-    (general.enabled && ['popup', 'both'].includes(general.placement || 'popup') ? general : null);
-  const sticky = scoped.find(ad => ad.placement === 'sticky');
-  for (const ad of [popup, sticky].filter(Boolean)) {
-    const isSticky = ad.placement === 'sticky';
-    const key = 'la-escena-ad-' + (ad.id ? ad.id + '-' : '') + (ad.revision || 'default');
+  const popups = scoped.filter(ad => adPlacements(ad).includes('popup') && canShowAd(ad, 'popup'));
+  if (general.enabled && ['popup', 'both'].includes(general.placement || 'popup') && canShowAd(general, 'popup')) popups.unshift(general);
+  const started = Date.now();
+
+  function nextPopup() {
+    const ad = popups.shift();
+    if (!ad || leavingPage) return;
     function show() {
-      if (!isSticky && modal.open) { modal.addEventListener('close', show, { once: true }); return; }
-      try {
-        const storage = ad.frequency === 'day' ? localStorage : sessionStorage;
-        const previous = Number(storage.getItem(key));
-        if ((ad.frequency === 'session' && previous) || (ad.frequency === 'day' && Date.now() - previous < 86400000)) return;
-        if (ad.frequency !== 'always') storage.setItem(key, Date.now());
-      } catch {}
-      if (isSticky) stickyAd(ad);
-      else openModal(adMarkup(ad), ad.id ? 'ad-dialog campaign-popup' : 'ad-dialog', 'Publicidad');
+      if (leavingPage) return;
+      if (modal.open) { modal.addEventListener('close', show, { once: true }); return; }
+      if (!canShowAd(ad, 'popup', true)) { nextPopup(); return; }
+      openModal(adMarkup(ad), ad.id ? 'ad-dialog campaign-popup' : 'ad-dialog', 'Publicidad');
+      modal.addEventListener('close', () => setTimeout(nextPopup, 250), { once: true });
     }
-    setTimeout(show, ad.delay * 1000);
+    setTimeout(show, Math.max(0, started + ad.delay * 1000 - Date.now()));
   }
+  nextPopup();
+
+  const sticky = scoped.find(ad => adPlacements(ad).includes('sticky') && canShowAd(ad, 'sticky'));
+  if (sticky) setTimeout(() => {
+    if (!leavingPage && canShowAd(sticky, 'sticky', true)) stickyAd(sticky);
+  }, sticky.delay * 1000);
 }
 function connectHeader() {
   document.querySelector('#search').onclick = search;
@@ -285,38 +324,52 @@ function readArticle(editor) {
   if (!draft.publishedAt && draft.status === 'published' && !draft.time) draft.publishedAt = new Date().toISOString();
   return draft;
 }
-const campaignFormats = { popup: 'Popup de entrada', sticky: 'Barra inferior plegable' };
+const campaignFormats = {
+  popup: 'Popup de entrada', left: 'Lateral izquierdo', right: 'Lateral derecho',
+  below: 'Debajo del contenido', sticky: 'Barra inferior plegable'
+};
 const campaignTargets = { inicio: 'Portada', ...sections };
 const creativeGuide = {
   popup: 'Imagen vertical recomendada de 600 × 900 px (2:3). Se muestra completa dentro del popup.',
+  left: 'Imagen recomendada de 300 × 600 px para el lateral izquierdo. En pantallas angostas pasa debajo del contenido.',
+  right: 'Imagen recomendada de 300 × 600 px para el lateral derecho. En pantallas angostas pasa debajo del contenido.',
+  below: 'Imagen horizontal recomendada de 970 × 250 px para el espacio debajo del contenido.',
   sticky: 'Imagen horizontal recomendada de 970 × 250 px. Para un diseño más bajo en celular, podés usar 640 × 160 px. La imagen se ajusta al ancho disponible.'
 };
 function campaignEditor(ad) {
-  const format = ad.placement || 'popup';
+  const formats = adPlacements(ad);
   return '<details class="editor campaign" data-campaign="' + esc(ad.id) + '"><summary>' + esc(ad.title || 'Nueva campaña') + '</summary><div class="editor-fields">' +
     '<label class="check"><input type="checkbox" name="campaign-enabled" ' + (ad.enabled ? 'checked' : '') + '> Activar campaña</label>' +
-    '<label>Formato<select name="campaign-placement">' + options(campaignFormats, format) + '</select></label>' +
-    '<p class="creative-guide">' + creativeGuide[format] + ' PNG, JPG, WebP o GIF de hasta 2 MB.</p>' +
+    '<fieldset class="campaign-targets"><legend>Ubicaciones del anuncio</legend>' +
+    campaignPlacements.map(key => '<label class="check"><input type="checkbox" data-placement="' + key + '" ' + (formats.includes(key) ? 'checked' : '') + '> ' + campaignFormats[key] + '</label>').join('') + '</fieldset>' +
+    '<div class="creative-guide" aria-live="polite">' + campaignGuide(formats) + '</div>' +
     '<fieldset class="campaign-targets"><legend>Dónde mostrarla</legend>' +
     Object.entries(campaignTargets).map(([key, name]) => '<label class="check"><input type="checkbox" data-target="' + key + '" ' + (ad.targets?.includes(key) ? 'checked' : '') + '> ' + name + '</label>').join('') +
     '</fieldset>' + inputField('Título del anuncio', 'campaign-title', ad.title || '', 'maxlength="100"') +
     area('Descripción', 'campaign-description', ad.description || '', 500) + upload('Imagen de la campaña', 'campaign-image', ad.image || '') +
     inputField('Enlace del anuncio', 'campaign-url', ad.url || '', 'type="url" placeholder="https://"') +
     inputField('Texto del botón', 'campaign-button', ad.button || '', 'maxlength="50"') +
-    '<div class="fields">' + inputField('Demora (segundos)', 'campaign-delay', ad.delay ?? 0, 'type="number" min="0" max="60"') +
+    '<p class="creative-guide">La demora y la frecuencia se aplican al popup y a la barra plegable. Los anuncios laterales y los de abajo son visibles al cargar.</p><div class="fields">' + inputField('Demora (segundos)', 'campaign-delay', ad.delay ?? 0, 'type="number" min="0" max="60"') +
     '<label>Frecuencia<select name="campaign-frequency">' + options({ session: 'Una vez por sesión', day: 'Una vez por día', always: 'En cada página' }, ad.frequency || 'session') +
-    '</select></label></div><div class="admin-actions"><button type="button" class="pill" data-campaign-preview>Previsualizar</button><button type="button" class="subtle" data-campaign-delete>Eliminar campaña</button></div></div></details>';
+    '</select></label></div><div class="admin-actions"><span class="campaign-previews">' + campaignPreviews(formats) + '</span><button type="button" class="subtle" data-campaign-up>Subir en la lista</button><button type="button" class="subtle" data-campaign-delete>Eliminar campaña</button></div></div></details>';
+}
+function campaignGuide(formats) {
+  return formats.map(key => '<p><strong>' + campaignFormats[key] + '</strong> · ' + creativeGuide[key] + '</p>').join('') +
+    (formats.length ? '<p>PNG, JPG, WebP o GIF de hasta 2 MB.</p>' : '');
+}
+function campaignPreviews(formats) {
+  return formats.map(key => '<button type="button" class="pill" data-campaign-preview="' + key + '">Ver ' + campaignFormats[key].toLowerCase() + '</button>').join('');
 }
 function readCampaign(editor) {
   const val = name => editor.querySelector('[name="campaign-' + name + '"]').value;
   return { id: editor.dataset.campaign, enabled: editor.querySelector('[name=campaign-enabled]').checked,
     targets: [...editor.querySelectorAll('[data-target]:checked')].map(input => input.dataset.target),
-    placement: val('placement'), title: val('title'), description: val('description'), image: val('image'),
+    placements: [...editor.querySelectorAll('[data-placement]:checked')].map(input => input.dataset.placement), title: val('title'), description: val('description'), image: val('image'),
     url: val('url'), button: val('button'), delay: val('delay'), frequency: val('frequency') };
 }
 function admin() {
   const ad = settings.ad;
-  root.innerHTML = header() + '<main class="wrap inner"><div class="admin-heading"><div><p class="eyebrow"><span></span> ADMINISTRACIÓN</p><h1 tabindex="-1">Panel editorial<em>.</em></h1></div><button class="pill" id="logout">Cerrar sesión</button></div><form id="settings"><div class="admin-grid"><section class="panel"><h2>Identidad y redes</h2>' + inputField('Nombre del medio', 'site-name', settings.name, 'required maxlength="65"') + area('Descripción del medio', 'site-description', settings.description, 250) + inputField('Correo de contacto', 'site-contact', settings.contact, 'type="email" maxlength="254"') + upload('Logo del portal', 'logo', settings.logo) + Object.entries(settings.socials).map(([name, value]) => inputField(name, 'social-' + name, value, 'type="url" placeholder="https://"')).join('') + '</section><section class="panel"><h2>Publicidad general</h2><label class="check"><input type="checkbox" name="enabled" ' + (ad.enabled ? 'checked' : '') + '> Mostrar publicidad en el portal</label><label>Ubicación<select name="ad-placement">' + options({ popup: 'Popup', banner: 'Banner de portada', both: 'Popup y banner' }, ad.placement || 'popup') + '</select></label>' + inputField('Título', 'ad-title', ad.title, 'maxlength="100"') + area('Descripción', 'ad-description', ad.description, 500) + upload('Imagen del anuncio', 'ad-image', ad.image) + inputField('Enlace del anuncio', 'ad-url', ad.url, 'type="url" placeholder="https://"') + inputField('Texto del botón', 'ad-button', ad.button, 'maxlength="50"') + '<div class="fields">' + inputField('Demora (segundos)', 'ad-delay', ad.delay, 'type="number" min="0" max="60"') + '<label>Frecuencia<select name="ad-frequency">' + options({ session: 'Una vez por sesión', day: 'Una vez por día', always: 'En cada página' }, ad.frequency) + '</select></label></div><button type="button" class="pill" id="preview-ad">Previsualizar popup</button></section></div><section class="panel notes"><div class="admin-heading"><div><h2>Campañas por sección</h2><p>Elegí dónde mostrar cada campaña. Si hay varias del mismo formato en una sección, se usa la primera activa.</p></div><button type="button" class="pill" id="add-campaign">＋ Nueva campaña</button></div><div id="campaign-list">' + (settings.campaigns || []).map(campaignEditor).join('') + '</div></section><section class="panel notes"><div class="admin-heading"><div><h2>Notas</h2><p>La primera nota publicada aparece destacada en la portada. Los borradores quedan en el panel.</p></div><button type="button" class="pill" id="add-note">＋ Nueva nota</button></div><div id="note-list">' + articles.map(articleEditor).join('') + '</div></section><section class="panel notes"><h2>Boletín</h2><p>' + settings.subscriberCount + ' suscripciones registradas.</p><a class="pill" href="/api/admin/subscribers.csv">Descargar suscripciones (CSV)</a></section><div class="save-row"><button class="button">Guardar cambios ' + icon('arrow') + '</button><p class="notice" role="status"></p></div></form></main>' + footer();
+  root.innerHTML = header() + '<main class="wrap inner"><div class="admin-heading"><div><p class="eyebrow"><span></span> ADMINISTRACIÓN</p><h1 tabindex="-1">Panel editorial<em>.</em></h1></div><button class="pill" id="logout">Cerrar sesión</button></div><form id="settings"><div class="admin-grid"><section class="panel"><h2>Identidad y redes</h2>' + inputField('Nombre del medio', 'site-name', settings.name, 'required maxlength="65"') + area('Descripción del medio', 'site-description', settings.description, 250) + inputField('Correo de contacto', 'site-contact', settings.contact, 'type="email" maxlength="254"') + upload('Logo del portal', 'logo', settings.logo) + Object.entries(settings.socials).map(([name, value]) => inputField(name, 'social-' + name, value, 'type="url" placeholder="https://"')).join('') + '</section><section class="panel"><h2>Publicidad general</h2><label class="check"><input type="checkbox" name="enabled" ' + (ad.enabled ? 'checked' : '') + '> Mostrar publicidad en el portal</label><label>Ubicación<select name="ad-placement">' + options({ popup: 'Popup', banner: 'Banner de portada', both: 'Popup y banner' }, ad.placement || 'popup') + '</select></label>' + inputField('Título', 'ad-title', ad.title, 'maxlength="100"') + area('Descripción', 'ad-description', ad.description, 500) + upload('Imagen del anuncio', 'ad-image', ad.image) + inputField('Enlace del anuncio', 'ad-url', ad.url, 'type="url" placeholder="https://"') + inputField('Texto del botón', 'ad-button', ad.button, 'maxlength="50"') + '<div class="fields">' + inputField('Demora (segundos)', 'ad-delay', ad.delay, 'type="number" min="0" max="60"') + '<label>Frecuencia<select name="ad-frequency">' + options({ session: 'Una vez por sesión', day: 'Una vez por día', always: 'En cada página' }, ad.frequency) + '</select></label></div><button type="button" class="pill" id="preview-ad">Previsualizar popup</button></section></div><section class="panel notes"><div class="admin-heading"><div><h2>Campañas por sección</h2><p>Elegí una o más ubicaciones por campaña. Los popups se muestran de a uno, en el orden de esta lista, después del popup general si está activo.</p></div><button type="button" class="pill" id="add-campaign">＋ Nueva campaña</button></div><div id="campaign-list">' + (settings.campaigns || []).map(campaignEditor).join('') + '</div></section><section class="panel notes"><div class="admin-heading"><div><h2>Notas</h2><p>La primera nota publicada aparece destacada en la portada. Los borradores quedan en el panel.</p></div><button type="button" class="pill" id="add-note">＋ Nueva nota</button></div><div id="note-list">' + articles.map(articleEditor).join('') + '</div></section><section class="panel notes"><h2>Boletín</h2><p>' + settings.subscriberCount + ' suscripciones registradas.</p><a class="pill" href="/api/admin/subscribers.csv">Descargar suscripciones (CSV)</a></section><div class="save-row"><button class="button">Guardar cambios ' + icon('arrow') + '</button><p class="notice" role="status"></p></div></form></main>' + footer();
   connectHeader();
   const form = root.querySelector('#settings');
   const list = form.querySelector('#note-list');
@@ -336,18 +389,28 @@ function admin() {
   };
   campaigns.addEventListener('input', event => {
     const editor = event.target.closest('.campaign');
-    if (event.target.name === 'campaign-placement') editor.querySelector('.creative-guide').textContent = creativeGuide[event.target.value] + ' PNG, JPG, WebP o GIF de hasta 2 MB.';
+    if (event.target.matches('[data-placement]')) {
+      const { placements } = readCampaign(editor);
+      editor.querySelector('.creative-guide').innerHTML = campaignGuide(placements);
+      editor.querySelector('.campaign-previews').innerHTML = campaignPreviews(placements);
+    }
     if (event.target.name === 'campaign-title') editor.querySelector('summary').textContent = event.target.value.trim() || 'Nueva campaña';
   });
   campaigns.addEventListener('click', event => {
     const editor = event.target.closest('.campaign');
     if (event.target.matches('[data-campaign-delete]')) editor.remove();
+    if (event.target.matches('[data-campaign-up]') && editor.previousElementSibling) {
+      campaigns.insertBefore(editor, editor.previousElementSibling);
+      event.target.focus();
+    }
     if (!event.target.matches('[data-campaign-preview]')) return;
     const draft = readCampaign(editor);
     if (draft.url && !/^https?:\/\//i.test(draft.url)) { notice.textContent = 'Usá un enlace http:// o https://.'; return; }
     draft.title ||= 'Tu anuncio';
-    if (draft.placement === 'sticky') stickyAd(draft, true);
-    else openModal(adMarkup(draft), 'ad-dialog campaign-popup', 'Vista previa de la publicidad');
+    const format = event.target.dataset.campaignPreview;
+    if (format === 'sticky') stickyAd(draft, true);
+    else if (format === 'popup') openModal(adMarkup(draft), 'ad-dialog campaign-popup', 'Vista previa de la publicidad');
+    else openModal('<div class="sponsored-card">' + adMarkup(draft) + '</div>', 'ad-dialog sponsored-preview sponsored-preview-' + format, 'Vista previa de la publicidad');
   });
   root.querySelector('#preview-ad').onclick = () => {
     const draft = readAd();
@@ -408,17 +471,25 @@ function admin() {
   };
 }
 const loader = document.querySelector('#page-loader');
+const progress = document.querySelector('#navigation-progress');
+let leavingPage = false;
 let loaderTimer;
 let navigationTimeout;
 function hideLoader() {
   clearTimeout(loaderTimer);
   clearTimeout(navigationTimeout);
   loader.hidden = true;
+  progress.hidden = true;
+  root.removeAttribute('aria-busy');
+  leavingPage = false;
 }
 function showLoader({ navigation = false } = {}) {
   clearTimeout(loaderTimer);
-  loaderTimer = setTimeout(() => { loader.hidden = false; }, navigation ? 90 : 160);
+  progress.hidden = false;
+  root.setAttribute('aria-busy', 'true');
+  loaderTimer = setTimeout(() => { loader.hidden = false; }, 180);
   if (navigation) {
+    leavingPage = true;
     clearTimeout(navigationTimeout);
     navigationTimeout = setTimeout(hideLoader, 10000);
   }
@@ -430,8 +501,8 @@ document.addEventListener('click', event => {
   const url = new URL(anchor.href, location.href);
   if (url.origin !== location.origin || !/^\/(?:admin|archivo|contacto|privacidad|baja|seccion\/[a-z]+|nota\/[a-z0-9-]+)?\/?$/.test(url.pathname)) return;
   if (url.pathname === location.pathname && url.search === location.search && url.hash) return;
-  if (modal.open) modal.close();
   showLoader({ navigation: true });
+  if (modal.open) modal.close();
 });
 document.addEventListener('submit', event => {
   if (!event.defaultPrevented && event.target.matches('.archive-filter')) showLoader({ navigation: true });
@@ -474,7 +545,7 @@ try {
         status.textContent = 'Tu baja quedó confirmada.';
       } catch (error) { status.textContent = error.message; }
     };
-    if (route[0] !== 'baja') scheduleAd(article);
+    if (route[0] !== 'baja') scheduleAds(article);
   }
 } catch (error) {
   root.innerHTML = '<main class="wrap inner"><h1>No pudimos cargar el portal</h1><p>' + esc(error.message) + '</p><a class="pill" href="/">Volver a intentar</a></main>';
