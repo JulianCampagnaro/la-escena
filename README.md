@@ -4,7 +4,7 @@ Portal responsive de espectáculos y cultura pop con panel editorial. La instala
 
 ## Ejecutar en tu computadora
 
-Necesitás Node.js 24 o superior. Desde la carpeta del proyecto:
+Necesitás Node.js 24. Desde la carpeta del proyecto:
 
 ```bash
 npm ci
@@ -53,7 +53,27 @@ git push -u origin main
 
 Si usás el archivo `.bundle`, clonalo primero con `git clone la-escena.bundle la-escena` y cambiá el remoto con `git remote set-url origin URL_DEL_REPOSITORIO`. El flujo de GitHub Actions corre las comprobaciones al abrir un pull request o hacer push.
 
-## Desplegar
+## Desplegar en Vercel
+
+1. En Vercel, elegí **Add New → Project** e importá el repositorio. Usá **Other** como framework y la raíz del repositorio como **Root Directory**. El archivo `vercel.json` configura la salida estática y las rutas dinámicas. Dejá las opciones de compilación en sus valores predeterminados.
+2. Conectá una base **Postgres** (por ejemplo, Neon desde el Marketplace) y creá un almacén **Vercel Blob público** para las imágenes que se muestran en la web. El usuario de Postgres necesita permiso para crear tablas en el esquema predeterminado. La aplicación las crea en la primera solicitud.
+3. En **Settings → Environment Variables**, configurá las siguientes variables y desplegá. Elegí recursos distintos para Preview y Production si vas a probar cambios editoriales en un despliegue de vista previa.
+4. Probá el acceso en `/admin`, subí una imagen y guardá una nota. Hacé un nuevo despliegue y verificá que la nota y la imagen sigan disponibles.
+
+| Variable | Uso en Vercel |
+| --- | --- |
+| `DATABASE_URL` | Cadena de conexión de Postgres. Usá la URL agrupada del proveedor si está disponible. Si la integración la agrega con otro nombre, copiala a `DATABASE_URL`. |
+| `BLOB_READ_WRITE_TOKEN` | Token del almacén público de Vercel Blob. Vercel suele agregarlo al conectar el almacén al proyecto. |
+| `ADMIN_PASSWORD` | Contraseña propia del panel editorial. |
+| `SITE_URL` | URL pública del sitio con HTTPS. Se usa para RSS, sitemap y enlaces de baja. Si se omite, se usa el dominio de producción que informa Vercel. |
+
+Postgres guarda la configuración editorial, notas, campañas, suscripciones, sesiones de panel y límites de solicitudes. Vercel Blob almacena los archivos que se suben desde el panel. El almacenamiento local se usa al ejecutar sin `DATABASE_URL` ni `BLOB_READ_WRITE_TOKEN`.
+
+### Importar datos de una instalación local
+
+Si ya tenés notas o archivos cargados en una instalación anterior, guardá una copia de su directorio de datos. Con el servidor anterior detenido y una base remota vacía, configurá en tu `.env` local `DATA_DIR`, `DATABASE_URL` y `BLOB_READ_WRITE_TOKEN`, y ejecutá `npm run import:local`. La importación copia las notas, campañas, suscripciones y archivos de la biblioteca. Las sesiones del panel se crean al volver a iniciar sesión.
+
+## Desplegar en un servidor Node.js
 
 Usá un hosting que ejecute Node.js 24 con almacenamiento persistente. Configurá `npm ci` para instalar y `npm start` para iniciar. GitHub Pages sirve sitios estáticos y el panel necesita el servidor Node.js.
 
@@ -73,7 +93,7 @@ docker run --rm -p 3000:3000 --env-file .env -e DATA_DIR=/app/data \
   -v la-escena-data:/app/data la-escena
 ```
 
-El almacenamiento local está pensado para **una instancia**. El directorio de datos contiene configuración editorial, suscripciones y archivos subidos. Hacé copias de seguridad de todo el directorio con el servicio detenido y restauralo con el servidor apagado. Las sesiones del panel duran ocho horas y se reinician al reiniciar el proceso. El panel tiene una cuenta administrativa.
+El almacenamiento local está pensado para **una instancia**. El directorio de datos contiene configuración editorial, suscripciones y archivos subidos. Hacé copias de seguridad de todo el directorio con el servicio detenido y restauralo con el servidor apagado. En modo local, las sesiones del panel duran ocho horas y se reinician al reiniciar el proceso. El panel tiene una cuenta administrativa.
 
 ## Verificar
 
