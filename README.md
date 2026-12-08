@@ -22,13 +22,22 @@ Entrá a [la portada](http://localhost:3000) o al [panel editorial](http://local
 | Notas | Autoría, etiquetas, bajada, cuerpo, foto, texto alternativo, crédito, enlaces para compartir y notas relacionadas |
 | Edición | Borradores, vista previa, publicación inmediata o en fecha programada, reordenamiento y eliminación |
 | Identidad | Nombre del medio, logo, descripción, correo de contacto y enlaces sociales |
-| Publicidad | Popup, banner de portada o ambos, con imagen, textos, botón, demora y frecuencia |
+| Publicidad | Popup general, banner de portada y campañas por sección con popup o barra inferior plegable |
 | Medios | Carga y reutilización de PNG, JPG, WebP y GIF de hasta 2 MB |
 | Archivo | Filtro por sección, búsqueda por palabra y páginas de resultados |
 | Boletín | Alta, exportación CSV y enlaces individuales de baja |
 | Visibilidad | HTML inicial de las notas, Open Graph, datos estructurados, RSS, sitemap y robots.txt |
 
 Los borradores y las notas con fecha futura quedan en el panel. Cuando llega la fecha programada, la nota aparece en la siguiente consulta. El primer artículo público de la lista editorial es la nota principal. El boletín registra suscripciones y permite exportarlas con sus enlaces de baja. Para enviar campañas, importá el CSV en tu plataforma de envío e incluí el enlace de baja individual. Definí `SITE_URL` antes de exportar para obtener enlaces absolutos.
+
+## Configurar publicidad por sección
+
+En `/admin`, abrí **Campañas por sección → Nueva campaña**. Elegí el formato y marcá la portada o las secciones donde querés mostrarlo. Marcar una sección incluye sus notas. Cargá la pieza, agregá el enlace si corresponde, indicá la demora y frecuencia, previsualizá el resultado y activá la campaña antes de guardar. Con 0 segundos, se muestra al cargar la página.
+
+- **Popup de entrada**. Imagen vertical recomendada de **600 × 900 px**. Se muestra encima de la página y se cierra con la X.
+- **Barra inferior plegable**. Imagen horizontal recomendada de **970 × 250 px**, o **640 × 160 px** para una pieza más baja en celular. La barra se puede plegar, volver a abrir o cerrar.
+
+Subí PNG, JPG, WebP o GIF de hasta 2 MB. Las dimensiones son recomendaciones y el anuncio se ajusta a la pantalla. Podés usar ambos formatos en una misma sección. Si hay varias campañas activas del mismo formato para una sección, se usa la primera de la lista. El popup de sección tiene prioridad sobre el general.
 
 ## Subir a GitHub
 

@@ -60,3 +60,11 @@ test('El almacenamiento serializa cambios y recupera el estado guardado', async 
     assert.equal(reopened.get().name, 'Revista');
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
+
+test('Las campañas activas requieren destinos y conservan la frecuencia al volver a guardar', () => {
+  const campaign = { id: 'campana-tv', enabled: true, title: 'Anuncio', placement: 'sticky', targets: ['tv', 'tv', 'invalido'] };
+  assert.throws(() => normalize({ ...initial, campaigns: [{ ...campaign, targets: [] }] }, initial), /sección/);
+  const saved = normalize({ ...initial, campaigns: [campaign, { ...campaign, id: 'oculta', enabled: false }] }, initial);
+  assert.deepEqual(publicSettings(saved).campaigns.map(item => item.targets), [['tv']]);
+  assert.equal(normalize(saved, saved).campaigns[0].revision, saved.campaigns[0].revision);
+});

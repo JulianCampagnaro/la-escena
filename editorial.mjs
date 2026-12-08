@@ -11,7 +11,7 @@ export const initial = {
   revision: 0, name: 'La Escena', description: 'Noticias de espectáculos, televisión, música y tendencias.',
   contact: '', logo: '', socials: { Instagram: '', TikTok: '', YouTube: '', Facebook: '' },
   ad: { enabled: false, placement: 'popup', title: '', description: '', image: '', url: '', button: '', delay: 4, frequency: 'session' },
-  articles: null, subscribers: []
+  campaigns: [], articles: null, subscribers: []
 };
 
 function link(value) {
@@ -31,6 +31,19 @@ export const email = value => {
   if (!/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(address)) throw new Error('Ingresá un correo válido.');
   return address;
 };
+
+function normalizeAd(ad, previous) {
+  if (ad.enabled && !clean(ad.title, 100)) throw new Error('Agregá un título para activar la publicidad.');
+  const nextAd = {
+    enabled: !!ad.enabled, placement: ['popup', 'banner', 'both', 'sticky'].includes(ad.placement) ? ad.placement : 'popup',
+    title: clean(ad.title, 100), description: clean(ad.description, 500), image: image(ad.image),
+    url: link(ad.url), button: clean(ad.button, 50), delay: Math.max(0, Math.min(60, Number(ad.delay) || 0)),
+    frequency: ['session', 'day', 'always'].includes(ad.frequency) ? ad.frequency : 'session'
+  };
+  nextAd.targets = Array.isArray(ad.targets) ? [...new Set(ad.targets.filter(target => ['inicio', ...Object.keys(sections)].includes(target)))].sort() : [];
+  nextAd.revision = JSON.stringify({ ...previous, id: undefined, targets: previous?.targets || [], revision: undefined }) === JSON.stringify(nextAd) ? previous?.revision : randomBytes(8).toString('hex');
+  return nextAd;
+}
 
 export function normalize(input, current) {
   if (!input || typeof input !== 'object') throw new Error('El formulario no tiene el formato esperado.');
@@ -55,25 +68,31 @@ export function normalize(input, current) {
       time: clean(article.time, 45), label: clean(article.label, 30)
     };
   });
-  if (ad.enabled && !clean(ad.title, 100)) throw new Error('Agregá un título para activar la publicidad.');
-  const nextAd = {
-    enabled: !!ad.enabled, placement: ['popup', 'banner', 'both'].includes(ad.placement) ? ad.placement : 'popup',
-    title: clean(ad.title, 100), description: clean(ad.description, 500), image: image(ad.image),
-    url: link(ad.url), button: clean(ad.button, 50), delay: Math.max(0, Math.min(60, Number(ad.delay) || 0)),
-    frequency: ['session', 'day', 'always'].includes(ad.frequency) ? ad.frequency : 'session'
-  };
-  nextAd.revision = JSON.stringify({ ...current.ad, revision: undefined }) === JSON.stringify(nextAd) ? current.ad.revision : randomBytes(8).toString('hex');
+  const nextAd = normalizeAd(ad, current.ad);
+  const campaigns = Array.isArray(input.campaigns) ? input.campaigns : current.campaigns;
+  if (campaigns.length > 25) throw new Error('Podés guardar hasta 25 campañas por sección.');
+  const campaignIds = new Set();
+  const nextCampaigns = campaigns.map(campaign => {
+    const id = clean(campaign.id, 80);
+    if (!/^[a-z0-9-]+$/.test(id) || campaignIds.has(id)) throw new Error('Identificador de campaña inválido.');
+    campaignIds.add(id);
+    if (!['popup', 'sticky'].includes(campaign.placement)) throw new Error('Elegí el formato de la campaña.');
+    const previous = current.campaigns.find(item => item.id === id);
+    const next = normalizeAd(campaign, previous);
+    if (next.enabled && !next.targets.length) throw new Error('Seleccioná al menos una sección o la portada para activar la campaña.');
+    return { ...next, id };
+  });
   return {
     ...current, revision: current.revision + 1,
     name: clean(input.name, 65) || initial.name, description: clean(input.description, 250) || initial.description,
     contact: input.contact ? email(input.contact) : '', logo: image(input.logo),
     socials: Object.fromEntries(Object.keys(initial.socials).map(name => [name, link(input.socials?.[name])])),
-    ad: nextAd, articles: notes || null
+    ad: nextAd, campaigns: nextCampaigns, articles: notes || null
   };
 }
 export function publicSettings(config) {
   const { subscribers, revision, ...visible } = config;
-  return { ...visible, articles: published(config.articles || demo), ad: config.ad.enabled ? config.ad : { enabled: false } };
+  return { ...visible, articles: published(config.articles || demo), campaigns: (config.campaigns || []).filter(item => item.enabled), ad: config.ad.enabled ? config.ad : { enabled: false } };
 }
 
 export async function loadStore(directory) {
@@ -121,6 +140,7 @@ export async function persistInlineMedia(config, save) {
     ...config,
     logo: await persist(config.logo),
     ad: { ...config.ad, image: await persist(config.ad.image) },
+    campaigns: await Promise.all(config.campaigns.map(async campaign => ({ ...campaign, image: await persist(campaign.image) }))),
     articles: config.articles && await Promise.all(config.articles.map(async article => ({ ...article, image: await persist(article.image) })))
   };
 }
