@@ -721,25 +721,207 @@ function buildWorkspace(views, actor) {
     </div></main>`;
 }
 const statsNumber = new Intl.NumberFormat('es-AR');
+const statsDay = new Intl.DateTimeFormat('es-AR', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 const statsLabels = { views: 'Vistas de página', clicks: 'Clics en contenido', impressions: 'Impresiones de anuncios', adClicks: 'Clics en anuncios' };
 const statsGroups = { notes: 'Notas', pages: 'Páginas y secciones', actions: 'Enlaces y acciones', ads: 'Publicidad' };
+const statsHelp = {
+  views: 'Veces que se abrieron páginas o notas.',
+  clicks: 'Clics en notas, enlaces y acciones del portal.',
+  impressions: 'Veces que un anuncio entró en pantalla.',
+  adClicks: 'Clics que abrieron el enlace de un anuncio.'
+};
 
 function statisticsPanel() {
-  return workspacePanel('estadisticas', `<section class="panel stats-panel">
-    <div class="workspace-section-heading"><div><h2>Actividad del portal</h2><p>Los recuentos empiezan a partir de la activación de esta función.</p></div>
-      <label>Período<select id="statistics-days"><option value="7">Últimos 7 días</option><option value="30" selected>Últimos 30 días</option><option value="90">Últimos 90 días</option></select></label>
+  return workspacePanel('estadisticas', `<section class="panel stats-panel stats-report">
+    <div class="workspace-section-heading">
+      <div><h2>Actividad del portal</h2><p id="statistics-period">Elegí un período para consultar los datos.</p></div>
+      <a class="pill stats-export" id="statistics-export" href="/api/admin/analytics.csv?days=30" download>↓ Descargar CSV</a>
+    </div>
+    <div class="stats-segments" id="statistics-days" role="group" aria-label="Período">
+      ${[7, 30, 90].map(days => '<button type="button" data-days="' + days + '" aria-pressed="' + (days === 30) + '">' + days + ' días</button>').join('')}
     </div>
     <p class="notice" id="statistics-status" role="status"></p>
-    <div id="statistics-totals" class="statistics-totals"></div>
-    <details class="statistics-history"><summary>Ver actividad por día</summary><div id="statistics-history"></div></details>
+    <div id="statistics-totals" class="statistics-totals" role="group" aria-label="Métrica del gráfico"></div>
+    <div id="statistics-trend" class="stats-trend" hidden>
+      <div class="stats-chart-header"><div><h3 id="statistics-chart-title"></h3><p id="statistics-chart-help"></p></div><output id="statistics-point"></output></div>
+      <div class="stats-chart-layout"><div class="stats-axis" aria-hidden="true"><span id="statistics-peak"></span><span>0</span></div><div id="statistics-chart" class="stats-chart" role="group" aria-label="Actividad por fecha"></div></div>
+      <div class="stats-chart-dates" aria-hidden="true"><span id="statistics-first"></span><span id="statistics-last"></span></div>
+      <p id="statistics-no-chart" class="statistics-caption" hidden>Todavía no hay actividad para esta métrica en el período elegido.</p>
+    </div>
+    <details class="statistics-history"><summary>Ver tabla por día</summary><div id="statistics-history"></div></details>
   </section>
   <section class="panel stats-panel">
-    <div class="workspace-section-heading"><h2>Detalle por contenido</h2>
-      <label>Mostrar<select id="statistics-group">${options(statsGroups, 'notes')}</select></label>
+    <div class="workspace-section-heading"><div><h2>Rendimiento por contenido</h2><p>Buscá una nota, sección, enlace o campaña.</p></div></div>
+    <div class="stats-segments" id="statistics-group" role="group" aria-label="Tipo de contenido">
+      ${Object.entries(statsGroups).map(([key, label]) => '<button type="button" data-stats-group="' + key + '" aria-pressed="' + (key === 'notes') + '">' + label + '</button>').join('')}
+    </div>
+    <div class="stats-filters">
+      <label>Buscar en el detalle<input type="search" id="statistics-search" placeholder="Escribí un nombre o título"></label>
+      <label>Ordenar por<select id="statistics-sort"></select></label>
     </div>
     <div id="statistics-detail"></div>
-    <p class="statistics-caption">Una vista se cuenta al abrir la página. Una impresión se registra cuando el anuncio entra en pantalla. Los recuentos incluyen acciones repetidas.</p>
+    <p class="statistics-caption">Los recuentos incluyen acciones repetidas. El CTR indica qué porcentaje de las impresiones publicitarias generó clics.</p>
   </section>`);
+}
+
+function bindStatistics(panel) {
+  const find = selector => panel.querySelector(selector);
+  const periods = find('#statistics-days');
+  const groups = find('#statistics-group');
+  const totals = find('#statistics-totals');
+  const chart = find('#statistics-chart');
+  const search = find('#statistics-search');
+  const sort = find('#statistics-sort');
+  const status = find('#statistics-status');
+  const format = value => statsNumber.format(value);
+  const shortDate = day => statsDay.format(new Date(day + 'T00:00:00Z'));
+  const cleanText = value => value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
+  const ctr = row => row.impressions ? row.adClicks / row.impressions : 0;
+  let days = 30;
+  let metric = 'views';
+  let group = 'notes';
+  let data;
+  let requestId = 0;
+
+  function selectButtons(container, attribute, value) {
+    for (const button of container.querySelectorAll('button')) {
+      button.setAttribute('aria-pressed', String(button.dataset[attribute] === String(value)));
+    }
+  }
+  function updateSort() {
+    const choices = group === 'ads' ? { adClicks: 'Clics', impressions: 'Impresiones', ctr: 'CTR' } :
+      group === 'actions' ? { clicks: 'Clics' } : { clicks: 'Clics', views: 'Vistas' };
+    sort.innerHTML = options(choices, Object.keys(choices)[0]);
+  }
+  function renderDetail() {
+    if (!data) return;
+    const ads = group === 'ads';
+    const query = cleanText(search.value.trim());
+    const sortKey = sort.value;
+    const get = row => sortKey === 'ctr' ? ctr(row) : row[sortKey];
+    const found = data.entries.filter(row => row.group === group).filter(row =>
+      cleanText(row.label + ' ' + (ads ? campaignFormats[row.placement] || 'Banner de portada' : '')).includes(query)
+    ).sort((a, b) => get(b) - get(a) || a.label.localeCompare(b.label, 'es'));
+    const detail = find('#statistics-detail');
+    if (!found.length) {
+      detail.innerHTML = '<p class="stats-empty">' + (query ? 'No hay resultados para esa búsqueda.' : 'Todavía no hay actividad de este tipo en el período elegido.') + '</p>';
+      return;
+    }
+    const columns = ads ? ['Ubicación', 'Impresiones', 'Clics', 'CTR'] : group === 'actions' ? ['Clics'] : ['Vistas', 'Clics'];
+    const rows = found.map(row => {
+      const values = ads ? [campaignFormats[row.placement] || 'Banner de portada', format(row.impressions), format(row.adClicks),
+        row.impressions ? format(Math.round(ctr(row) * 1000) / 10) + ' %' : '—']
+        : group === 'actions' ? [format(row.clicks)] : [format(row.views), format(row.clicks)];
+      return '<tr><th scope="row">' + esc(row.label) + '</th>' + values.map((value, i) => '<td data-label="' + columns[i] + '">' + esc(value) + '</td>').join('') + '</tr>';
+    });
+    detail.innerHTML = '<p class="stats-count">' + format(found.length) + (found.length === 1 ? ' resultado' : ' resultados') +
+      '</p><div class="statistics-table stats-detail-table"><table><thead><tr><th scope="col">' + statsGroups[group] +
+      '</th>' + columns.map(label => '<th scope="col">' + label + '</th>').join('') + '</tr></thead><tbody>' + rows.join('') + '</tbody></table></div>';
+  }
+  function renderChart() {
+    if (!data) return;
+    const step = data.series.length === 90 ? 7 : 1;
+    const points = [];
+    for (let i = 0; i < data.series.length; i += step) {
+      const block = data.series.slice(i, i + step);
+      const first = shortDate(block[0].day);
+      points.push({ label: block.length === 1 ? first : first + ' a ' + shortDate(block.at(-1).day),
+        value: block.reduce((sum, row) => sum + row[metric], 0) });
+    }
+    const peak = Math.max(0, ...points.map(point => point.value));
+    find('#statistics-trend').hidden = false;
+    find('#statistics-chart-title').textContent = statsLabels[metric];
+    find('#statistics-chart-help').textContent = statsHelp[metric] + (step === 7 ? ' Agrupado en bloques de 7 días.' : '');
+    find('#statistics-peak').textContent = format(peak);
+    find('#statistics-first').textContent = shortDate(data.first);
+    find('#statistics-last').textContent = shortDate(data.today);
+    find('#statistics-no-chart').hidden = peak > 0;
+    chart.replaceChildren();
+    const bars = points.map(point => {
+      const bar = document.createElement('button');
+      bar.type = 'button';
+      bar.tabIndex = -1;
+      bar.setAttribute('aria-label', point.label + ': ' + format(point.value));
+      bar.style.setProperty('--bar-height', (peak ? point.value / peak * 100 : 0) + '%');
+      bar.dataset.empty = String(point.value === 0);
+      chart.append(bar);
+      return bar;
+    });
+    let active;
+    function inspect(index) {
+      if (active !== undefined) {
+        bars[active].tabIndex = -1;
+        bars[active].classList.remove('current');
+      }
+      active = index;
+      bars[index].tabIndex = 0;
+      bars[index].classList.add('current');
+      find('#statistics-point').textContent = points[index].label + ' · ' + format(points[index].value);
+    }
+    bars.forEach((bar, i) => {
+      bar.onpointerenter = () => inspect(i);
+      bar.onfocus = () => inspect(i);
+      bar.onclick = () => inspect(i);
+      bar.onkeydown = event => {
+        const next = { ArrowLeft: i - 1, ArrowRight: i + 1, Home: 0, End: bars.length - 1 }[event.key];
+        if (next === undefined) return;
+        event.preventDefault();
+        bars[Math.max(0, Math.min(bars.length - 1, next))].focus();
+      };
+    });
+    if (bars.length) inspect(bars.length - 1);
+  }
+  async function reload() {
+    const attempt = ++requestId;
+    status.textContent = 'Cargando estadísticas…';
+    panel.setAttribute('aria-busy', 'true');
+    try {
+      const result = await request('/api/admin/analytics?days=' + days);
+      if (attempt !== requestId) return;
+      data = result;
+      find('#statistics-period').textContent = shortDate(data.first) + ' al ' + shortDate(data.today) + ' · Hora argentina';
+      find('#statistics-export').href = '/api/admin/analytics.csv?days=' + days;
+      totals.innerHTML = Object.entries(statsLabels).map(([key, label]) => '<button type="button" data-metric="' + key + '" aria-pressed="' +
+        (key === metric) + '"><span>' + label + '</span><strong>' + format(data.totals[key]) + '</strong></button>').join('');
+      find('#statistics-history').innerHTML = '<div class="statistics-table"><table><thead><tr><th>Fecha</th><th>Vistas</th><th>Clics en contenido</th><th>Impresiones</th><th>Clics en anuncios</th></tr></thead><tbody>' +
+        [...data.series].reverse().map(row => '<tr><th scope="row">' + shortDate(row.day) + '</th><td>' + format(row.views) + '</td><td>' +
+          format(row.clicks) + '</td><td>' + format(row.impressions) + '</td><td>' + format(row.adClicks) + '</td></tr>').join('') + '</tbody></table></div>';
+      renderChart();
+      renderDetail();
+      status.textContent = '';
+    } catch {
+      if (attempt === requestId) status.textContent = 'No pudimos actualizar las estadísticas. Volvé a seleccionar el período.';
+    } finally {
+      if (attempt === requestId) panel.removeAttribute('aria-busy');
+    }
+  }
+  periods.onclick = event => {
+    const button = event.target.closest('[data-days]');
+    if (!button) return;
+    days = Number(button.dataset.days);
+    selectButtons(periods, 'days', days);
+    find('#statistics-export').href = '/api/admin/analytics.csv?days=' + days;
+    void reload();
+  };
+  groups.onclick = event => {
+    const button = event.target.closest('[data-stats-group]');
+    if (!button || button.dataset.statsGroup === group) return;
+    group = button.dataset.statsGroup;
+    search.value = '';
+    selectButtons(groups, 'statsGroup', group);
+    updateSort();
+    renderDetail();
+  };
+  totals.onclick = event => {
+    const button = event.target.closest('[data-metric]');
+    if (!button) return;
+    metric = button.dataset.metric;
+    selectButtons(totals, 'metric', metric);
+    renderChart();
+  };
+  search.oninput = sort.onchange = renderDetail;
+  updateSort();
+  return { reload };
 }
 
 function admin() {
@@ -763,54 +945,7 @@ function admin() {
   const mediaGrid = workspace.querySelector('#workspace-media');
   let dirty = false;
   let activeView = '';
-  const stats = isManager ? workspace.querySelector('#estadisticas') : null;
-  let statistics;
-  let statsRequest = 0;
-  function renderStatistics() {
-    if (!statistics) return;
-    const format = value => statsNumber.format(value);
-    stats.querySelector('#statistics-totals').innerHTML = Object.entries(statsLabels).map(([key, label]) =>
-      '<div><strong>' + format(statistics.totals[key]) + '</strong><span>' + label + '</span></div>').join('');
-    stats.querySelector('#statistics-history').innerHTML = '<div class="statistics-table"><table><thead><tr><th>Fecha</th><th>Vistas</th><th>Clics en contenido</th><th>Impresiones</th><th>Clics en anuncios</th></tr></thead><tbody>' +
-      [...statistics.series].reverse().map(row => '<tr><th scope="row">' + esc(row.day.split('-').reverse().join('/')) +
-        '</th><td>' + format(row.views) + '</td><td>' + format(row.clicks) + '</td><td>' + format(row.impressions) +
-        '</td><td>' + format(row.adClicks) + '</td></tr>').join('') + '</tbody></table></div>';
-    const group = stats.querySelector('#statistics-group').value;
-    const ads = group === 'ads';
-    const entries = statistics.entries.filter(row => row.group === group).sort((a, b) =>
-      ads ? b.adClicks - a.adClicks || b.impressions - a.impressions : b.clicks - a.clicks || b.views - a.views);
-    const detail = stats.querySelector('#statistics-detail');
-    if (!entries.length) {
-      detail.innerHTML = '<p class="workspace-empty">Todavía no hay actividad de este tipo en el período elegido.</p>';
-      return;
-    }
-    const headers = ads ? '<th>Ubicación</th><th>Impresiones</th><th>Clics</th><th>CTR</th>' :
-      (group === 'actions' ? '' : '<th>Vistas</th>') + '<th>Clics</th>';
-    const rows = entries.map(row => '<tr><th scope="row">' + esc(row.label) + '</th>' + (ads
-      ? '<td>' + esc(campaignFormats[row.placement] || 'Banner de portada') + '</td><td>' + format(row.impressions) + '</td><td>' +
-        format(row.adClicks) + '</td><td>' + (row.impressions ? statsNumber.format(Math.round(row.adClicks * 1000 / row.impressions) / 10) + ' %' : '—') + '</td>'
-      : (group === 'actions' ? '' : '<td>' + format(row.views) + '</td>') + '<td>' + format(row.clicks) + '</td>') + '</tr>');
-    detail.innerHTML = '<div class="statistics-table"><table><thead><tr><th scope="col">' + statsGroups[group] +
-      '</th>' + headers + '</tr></thead><tbody>' + rows.join('') + '</tbody></table></div>';
-  }
-  async function refreshStatistics() {
-    const attempt = ++statsRequest;
-    const status = stats.querySelector('#statistics-status');
-    status.textContent = 'Cargando estadísticas…';
-    try {
-      const result = await request('/api/admin/analytics?days=' + stats.querySelector('#statistics-days').value);
-      if (attempt !== statsRequest) return;
-      statistics = result;
-      renderStatistics();
-      status.textContent = '';
-    } catch (error) {
-      if (attempt === statsRequest) status.textContent = error.message;
-    }
-  }
-  if (stats) {
-    stats.querySelector('#statistics-days').onchange = refreshStatistics;
-    stats.querySelector('#statistics-group').onchange = renderStatistics;
-  }
+  const stats = isManager ? bindStatistics(workspace.querySelector('#estadisticas')) : null;
   let loadMediaRequest = 0;
 
   function syncSave() {
@@ -837,7 +972,7 @@ function admin() {
     feedback.textContent = '';
     syncSave();
     if (view === 'medios') void refreshMedia();
-    if (view === 'estadisticas') void refreshStatistics();
+    if (view === 'estadisticas') void stats?.reload();
     if (focus) {
       heading.focus({ preventScroll: true });
       window.scrollTo({ top: 0, behavior: 'instant' });

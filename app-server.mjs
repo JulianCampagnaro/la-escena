@@ -135,6 +135,20 @@ const csvCell = raw => '"' + String(raw).replace(/^[=+@\-\t\r\n]/, char => "'" +
 function newsletterCsv(config) {
   return ['correo,fecha,baja', ...config.subscribers.map(item => [item.email, item.createdAt, site + '/baja?token=' + item.token].map(csvCell).join(','))].join('\r\n');
 }
+function statisticsCsv(report) {
+  const metrics = item => [item.views, item.clicks, item.impressions, item.adClicks];
+  const groups = { notes: 'Notas', pages: 'Páginas y secciones', actions: 'Enlaces y acciones', ads: 'Publicidad' };
+  const slots = { popup: 'Popup de entrada', top: 'Banner superior', left: 'Lateral izquierdo', right: 'Lateral derecho',
+    below: 'Debajo del contenido', sticky: 'Barra inferior fija', banner: 'Banner de portada' };
+  const rows = [
+    ['Tipo', 'Desde', 'Hasta', 'Grupo', 'Contenido', 'Ubicación', 'Vistas', 'Clics en contenido', 'Impresiones', 'Clics en anuncios', 'CTR (%)'],
+    ['Total', report.first, report.today, '', '', '', ...metrics(report.totals), ''],
+    ...report.series.map(item => ['Día', item.day, item.day, '', '', '', ...metrics(item), '']),
+    ...report.entries.map(item => ['Detalle', report.first, report.today, groups[item.group], item.label, slots[item.placement] || '',
+      ...metrics(item), item.impressions ? (100 * item.adClicks / item.impressions).toFixed(2).replace('.', ',') : ''])
+  ];
+  return '\uFEFF' + rows.map(row => row.map(csvCell).join(';')).join('\r\n') + '\r\n';
+}
 const publicFiles = /^\/(app\.js|content\.js|theme\.js|style\.css|img\/(portada|tv|pareja|musica)\.webp)$/;
 const appRoutes = /^\/(?:admin|archivo|contacto|privacidad|baja|seccion\/[a-z]+|nota\/[a-z0-9-]+)?$/;
 
@@ -198,13 +212,19 @@ export async function handleRequest(req, res, requestPath = new URL(req.url, 'ht
     }
     const actor = session?.account;
     if (path.startsWith('/api/admin/') && !actor) throw new ResponseError(401, 'Ingresá al panel para continuar.');
-    if (['/api/admin/accounts', '/api/admin/subscribers.csv', '/api/admin/analytics'].includes(path) && actor.role !== 'admin') {
+    if (['/api/admin/accounts', '/api/admin/subscribers.csv', '/api/admin/analytics', '/api/admin/analytics.csv'].includes(path) && actor.role !== 'admin') {
       throw new ResponseError(403, 'Esta función requiere un administrador.');
     }
-    if (path === '/api/admin/analytics' && method === 'GET') {
+    if (['/api/admin/analytics', '/api/admin/analytics.csv'].includes(path) && method === 'GET') {
       const days = Number(new URL(req.url, 'http://localhost').searchParams.get('days'));
       const period = [7, 30, 90].includes(days) ? days : 30;
-      return send(res, 200, analyticsReport(await analytics.read(analyticsStart(analyticsDay(), period)), period));
+      const report = analyticsReport(await analytics.read(analyticsStart(analyticsDay(), period)), period);
+      if (path.endsWith('.csv')) {
+        return send(res, 200, statisticsCsv(report), 'text/csv; charset=utf-8', {
+          'Content-Disposition': 'attachment; filename="la-escena-estadisticas-' + report.today + '.csv"'
+        });
+      }
+      return send(res, 200, report);
     }
     if (path === '/api/admin/accounts' && method === 'GET') {
       return send(res, 200, (await store.get()).accounts.map(accountView));

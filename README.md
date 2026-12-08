@@ -44,7 +44,7 @@ La vista previa muestra los cambios al instante y avisa si alguna combinación d
 
 ## Estadísticas
 
-Desde el acceso de administrador, abrí **Estadísticas** para consultar los últimos 7, 30 o 90 días. El detalle separa notas, páginas, acciones y publicidad. Las visitas y los clics son recuentos de eventos, no de personas únicas. La publicidad se agrupa por campaña y ubicación, y muestra impresiones, clics y CTR (clics divididos por impresiones).
+Desde el acceso de administrador, abrí **Estadísticas** para consultar los últimos 7, 30 o 90 días. Tocá una métrica para cambiar el gráfico y recorré las fechas para consultar sus valores. El detalle separa notas, páginas, acciones y publicidad, con búsqueda y orden. **Descargar CSV** exporta el total, la actividad diaria y todo el detalle del período. El archivo usa UTF-8 y separador de punto y coma para abrirlo en Excel. Las visitas y los clics son recuentos de eventos, no de personas únicas. La publicidad se agrupa por campaña y ubicación, y muestra impresiones, clics y CTR (clics divididos por impresiones).
 
 Los eventos se agregan por día en hora argentina y se guardan en Postgres o en el directorio local de datos. Se cuentan desde el despliegue de la función, sin reconstruir períodos anteriores. Los recuentos no guardan consultas, correos ni identificadores de visitante. El navegador puede bloquear el envío o indicar que prefiere no participar.
 

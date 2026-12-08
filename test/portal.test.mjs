@@ -120,6 +120,15 @@ test('Portal completo: acceso, edición, medios, identidad, campañas, boletín 
     assert.equal(stats.series.length, 7);
     assert.deepEqual(stats.totals, { views: 1, clicks: 2, impressions: 1, adClicks: 1 });
     assert.ok(stats.entries.some(row => row.group === 'ads' && row.label === 'Campaña TV' && row.placement === 'left'));
+    assert.equal((await app.request('/api/admin/analytics.csv')).status, 401);
+    const exportResponse = await app.request('/api/admin/analytics.csv?days=7', { headers: auth });
+    assert.equal(exportResponse.status, 200);
+    assert.match(exportResponse.headers.get('content-disposition'), /attachment; filename="la-escena-estadisticas-.*\.csv"/);
+    const exported = Buffer.from(await exportResponse.arrayBuffer());
+    assert.equal(exported.subarray(0, 3).toString('hex'), 'efbbbf');
+    const reportCsv = exported.toString('utf8');
+    assert.equal(reportCsv.split('\r\n').filter(row => row.startsWith('"Día";')).length, 7);
+    assert.match(reportCsv, /"Publicidad";"Campaña TV";"Lateral izquierdo";"0";"0";"1";"1";"100,00"/);
 
     assert.equal((await app.request('/nota/borrador')).status, 404);
     assert.equal((await app.request('/nota/futura')).status, 404);
@@ -187,6 +196,7 @@ test('Cuentas editoriales: permisos, borradores propios y revocación de sesione
       assert.equal((await app.request('/api/admin/accounts', json('POST', {}, headers))).status, 403);
       assert.equal((await app.request('/api/admin/subscribers.csv', { headers })).status, 403);
       assert.equal((await app.request('/api/admin/analytics', { headers })).status, 403);
+      assert.equal((await app.request('/api/admin/analytics.csv', { headers })).status, 403);
     }
     assert.deepEqual((await get(author)).articles, []);
     const draft = { id: 'borrador-de-autora', title: 'Borrador de autora', category: 'TV', status: 'draft' };
