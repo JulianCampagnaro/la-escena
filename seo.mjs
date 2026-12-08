@@ -1,3 +1,4 @@
+import { iconVersion } from './identity.mjs';
 import { sections } from './public/content.js';
 
 export const escape = (value = '') => String(value).replace(/[<>&"']/g, char => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&#39;' })[char]);
@@ -33,7 +34,11 @@ export function html(template, path, config, site) {
     (article ? '<p>' + escape(description) + '</p>' + article.body.split(/\n+/).map(p => '<p>' + escape(p) + '</p>').join('') : '') +
     (showCollection ? '<ul>' + collection.map(note => '<li><a href="/nota/' + note.id + '">' + escape(note.title) + '</a></li>').join('') + '</ul>' : '') +
     '</main>';
-  return template.replace('<!--HEAD-->', () => '<title>' + escape(label) + '</title><meta name="description" content="' + escape(description) + '"><meta property="og:title" content="' + escape(label) + '"><meta property="og:description" content="' + escape(description) + '"><meta property="og:type" content="' + (article ? 'article' : 'website') + '"><link rel="alternate" type="application/rss+xml" title="RSS" href="/rss.xml">' + robots + canonical + photo + structured)
+  const iconQuery = '?v=' + iconVersion(config.logo || '');
+  const identity = '<link rel="icon" type="image/png" sizes="32x32" href="/favicon.png' + iconQuery + '">' +
+    '<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png' + iconQuery + '">' +
+    '<meta name="apple-mobile-web-app-title" content="' + escape(config.name) + '"><meta name="application-name" content="' + escape(config.name) + '">';
+  return template.replace('<!--HEAD-->', () => '<title>' + escape(label) + '</title><meta name="description" content="' + escape(description) + '"><meta property="og:title" content="' + escape(label) + '"><meta property="og:description" content="' + escape(description) + '"><meta property="og:type" content="' + (article ? 'article' : 'website') + '"><link rel="alternate" type="application/rss+xml" title="RSS" href="/rss.xml">' + robots + canonical + photo + structured + identity)
     .replace('<!--LOADER-->', () => loader)
     .replace('<!--CONTENT-->', () => fallback);
 }

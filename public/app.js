@@ -465,6 +465,13 @@ function admin() {
       loader.querySelector('.page-loader-brand').innerHTML = settings.logo
         ? '<img src="' + esc(settings.logo) + '" alt="' + esc(siteName()) + '">'
         : '<span class="brand-icon" aria-hidden="true">✦</span><span>' + esc(siteName()) + '</span>';
+      document.querySelector('meta[name="apple-mobile-web-app-title"]').content = siteName();
+      document.querySelector('meta[name="application-name"]').content = siteName();
+      for (const iconLink of document.querySelectorAll('link[rel="icon"], link[rel="apple-touch-icon"]')) {
+        const url = new URL(iconLink.href);
+        url.searchParams.set('v', 'panel-' + settings.revision);
+        iconLink.href = url.href;
+      }
       notice.textContent = 'Cambios guardados. La portada muestra las notas publicadas.';
     } catch (error) { notice.textContent = error.message; }
     finally { editable.forEach(element => { element.disabled = false; }); submit.disabled = false; }

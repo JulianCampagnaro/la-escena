@@ -9,11 +9,17 @@
   "scripts": {
     "start": "node --env-file-if-exists=.env server.mjs",
     "test": "node --test",
-    "check": "node --check server.mjs && node --check app-server.mjs && node --check api/index.mjs && node --check runtime.mjs && node --check postgres.mjs && node --check media.mjs && node --check scripts/import-local.mjs && node --check editorial.mjs && node --check seo.mjs && node --check public/app.js",
+    "check": "node --check server.mjs && node --check app-server.mjs && node --check api/index.mjs && node --check runtime.mjs && node --check postgres.mjs && node --check media.mjs && node --check identity.mjs && node --check scripts/import-local.mjs && node --check editorial.mjs && node --check seo.mjs && node --check public/app.js",
     "import:local": "node --env-file-if-exists=.env scripts/import-local.mjs"
   },
   "dependencies": {
     "@vercel/blob": "^2.9.0",
-    "pg": "^8.23.1"
+    "pg": "^8.23.1",
+    "sharp": "^0.35.6"
+  },
+  "overrides": {
+    "@vercel/cli-config": {
+      "zod": "^4.6.6"
+    }
   }
 }

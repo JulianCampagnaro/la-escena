@@ -1,4 +1,4 @@
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { demo } from './public/content.js';
 import { email, mediaPattern, normalize, persistInlineMedia, publicSettings } from './editorial.mjs';
@@ -6,6 +6,7 @@ import { html, pageInfo, rss, sitemap } from './seo.mjs';
 import { runtime } from './runtime.mjs';
 import { mediaTypes } from './media.mjs';
 import template from './template.mjs';
+import { siteIcon } from './identity.mjs';
 
 export const password = process.env.ADMIN_PASSWORD || randomBytes(12).toString('hex');
 const productionHost = process.env.VERCEL_PROJECT_PRODUCTION_URL;
@@ -25,6 +26,9 @@ function send(res, status, body, type = json, headers = {}) {
   res.writeHead(status, {
     'Content-Type': type, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store',
     'Referrer-Policy': 'strict-origin-when-cross-origin',
+    'X-Frame-Options': 'DENY',
+    'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+    ...(process.env.VERCEL === '1' ? { 'Strict-Transport-Security': 'max-age=31536000' } : {}),
     'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://*.public.blob.vercel-storage.com; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
     ...headers
   });
@@ -37,10 +41,23 @@ async function throttle(req, action, max) {
   if (await limits.increment(key) > max) throw new ResponseError(429, 'Demasiados intentos. Volvé a probar más tarde.');
   return key;
 }
+function tokenHash(token) {
+  return createHmac('sha256', password).update(token).digest('hex');
+}
+function sameOrigin(req) {
+  if (req.headers['sec-fetch-site'] === 'cross-site') return false;
+  if (!req.headers.origin) return true;
+  try {
+    const origin = new URL(req.headers.origin);
+    return ['https:', 'http:'].includes(origin.protocol) && origin.host === req.headers.host;
+  } catch {
+    return false;
+  }
+}
 function sessionKey(req) {
   const cookie = req.headers.cookie?.split(';').map(item => item.trim()).find(item => item.startsWith(cookieKey + '='));
   const token = cookie?.slice(cookieKey.length + 1);
-  return token && /^[a-f0-9]{64}$/.test(token) ? hash(token).toString('hex') : '';
+  return token && /^[a-f0-9]{64}$/.test(token) ? tokenHash(token) : '';
 }
 function setCookie(req, token, age) {
   const secure = site.startsWith('https:') || req.socket.encrypted || req.headers['x-forwarded-proto'] === 'https';
@@ -71,7 +88,7 @@ export async function handleRequest(req, res, requestPath = new URL(req.url, 'ht
   const path = requestPath.replace(/\/$/, '') || '/';
   const method = req.method;
   try {
-    if (req.headers['sec-fetch-site'] === 'cross-site' && !['GET', 'HEAD'].includes(method)) {
+    if (!['GET', 'HEAD'].includes(method) && !sameOrigin(req)) {
       throw new ResponseError(403, 'Solicitud de otro sitio.');
     }
     const key = sessionKey(req);
@@ -84,7 +101,7 @@ export async function handleRequest(req, res, requestPath = new URL(req.url, 'ht
       await limits.reset(limitKey);
       if (key) await sessions.remove(key);
       const token = randomBytes(32).toString('hex');
-      await sessions.add(hash(token).toString('hex'), Date.now() + sessionLife);
+      await sessions.add(tokenHash(token), Date.now() + sessionLife);
       return send(res, 200, { ok: true }, json, setCookie(req, token, sessionLife / 1000));
     }
     if (path === '/api/logout' && method === 'POST') {
@@ -141,6 +158,13 @@ export async function handleRequest(req, res, requestPath = new URL(req.url, 'ht
       return send(res, 200, newsletterCsv(await store.get()), 'text/csv; charset=utf-8', { 'Content-Disposition': 'attachment; filename="suscriptores.csv"' });
     }
     if (method === 'GET' || method === 'HEAD') {
+      if (['/favicon.png', '/favicon.ico', '/apple-touch-icon.png'].includes(path)) {
+        if (path === '/favicon.ico') return send(res, 302, '', 'text/plain; charset=utf-8', { Location: '/favicon.png' });
+        if (method === 'HEAD') return send(res, 200, '', mime.png);
+        const { logo } = await store.get();
+        const { image, fallback } = await siteIcon(logo, path === '/apple-touch-icon.png' ? 180 : 32, media);
+        return send(res, 200, image, mime.png, { 'Cache-Control': fallback ? 'no-store' : 'public, max-age=300' });
+      }
       const match = path.match(mediaPattern);
       if (match) {
         const file = await media.read(match[1] + '.' + match[2]);
@@ -169,7 +193,7 @@ export async function handleRequest(req, res, requestPath = new URL(req.url, 'ht
   } catch (error) {
     if (error instanceof ResponseError) return send(res, error.status, { error: error.message });
     if (error.code === 'ENOENT') return send(res, 404, { error: 'Archivo no encontrado.' });
-    if (error.code) { console.error(error); return send(res, 500, { error: 'No se pudo completar la operación.' }); }
+    if (error.code) { console.error('La Escena:', error.code, error.name); return send(res, 500, { error: 'No se pudo completar la operación.' }); }
     return send(res, 400, { error: error.message });
   }
 }

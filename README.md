@@ -21,7 +21,7 @@ Entrá a [la portada](http://localhost:3000) o al [panel editorial](http://local
 | Portada | Destacadas ordenables, novedades, secciones de Farándula, TV, Música, Moda y Redes y buscador |
 | Notas | Autoría, etiquetas, bajada, cuerpo, foto, texto alternativo, crédito, enlaces para compartir y notas relacionadas |
 | Edición | Borradores, vista previa, publicación inmediata o en fecha programada, reordenamiento y eliminación |
-| Identidad | Nombre del medio, logo, descripción, correo de contacto y enlaces sociales. El logo también aparece en el acceso privado y durante la navegación entre pantallas |
+| Identidad | Nombre del medio, logo, descripción, correo de contacto y enlaces sociales. El logo también aparece en el acceso privado, durante la navegación y en los íconos del sitio |
 | Publicidad | Popups consecutivos, banners de portada, laterales, espacios debajo del contenido y barra plegable |
 | Medios | Carga y reutilización de PNG, JPG, WebP y GIF de hasta 2 MB |
 | Archivo | Filtro por sección, búsqueda por palabra y páginas de resultados |
@@ -29,6 +29,10 @@ Entrá a [la portada](http://localhost:3000) o al [panel editorial](http://local
 | Visibilidad | HTML inicial de las notas, Open Graph, datos estructurados, RSS, sitemap y robots.txt |
 
 Los borradores y las notas con fecha futura quedan en el panel. Cuando llega la fecha programada, la nota aparece en la siguiente consulta. El primer artículo público de la lista editorial es la nota principal. El boletín registra suscripciones y permite exportarlas con sus enlaces de baja. Para enviar campañas, importá el CSV en tu plataforma de envío e incluí el enlace de baja individual. Definí `SITE_URL` antes de exportar para obtener enlaces absolutos.
+
+## Identidad del navegador y de Apple
+
+En **Panel editorial → Identidad y redes**, guardá el **Logo del portal** y el **Nombre del medio**. El mismo logo genera automáticamente un favicon PNG de 32 × 32 px y un ícono de Apple de 180 × 180 px. El nombre del medio se publica como etiqueta sugerida al agregar el portal a la pantalla de inicio de iPhone o iPad. iOS puede conservar el ícono o el nombre de un acceso directo que ya se había creado. En ese caso, volvé a agregar el acceso para ver el cambio.
 
 ## Configurar publicidad por sección
 
@@ -102,6 +106,7 @@ El almacenamiento local está pensado para **una instancia**. El directorio de d
 ```bash
 npm run check
 npm test
+npm audit --omit=dev
 ```
 
 Antes de salir al público, reemplazá el contenido ficticio, cargá tu identidad y configurá los perfiles sociales y el correo de contacto. Revisá el texto de privacidad según el uso que hagas de los datos de suscripción.
