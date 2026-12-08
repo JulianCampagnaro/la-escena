@@ -95,15 +95,32 @@ function search() {
   };
 }
 const adMarkup = ad => (ad.image ? '<img class="ad-image" src="' + esc(ad.image) + '" alt="">' : '') + '<div class="ad-copy"><p class="eyebrow"><span></span> PUBLICIDAD</p><h2>' + esc(ad.title) + '</h2><p>' + esc(ad.description) + '</p>' + (ad.url ? '<a class="button" target="_blank" rel="noopener noreferrer sponsored" href="' + esc(ad.url) + '">' + esc(ad.button || 'Más información') + ' ' + icon('arrow') + '</a>' : '') + '</div>';
+function bannerCreative(ad) {
+  if (!ad.image) return adMarkup(ad);
+  const photo = '<img src="' + esc(ad.image) + '" alt="' + esc(ad.title) + '">';
+  return ad.url ? '<a href="' + esc(ad.url) + '" target="_blank" rel="noopener noreferrer sponsored">' + photo + '</a>' : photo;
+}
+let activeDock;
+function removeDock() {
+  activeDock?.observer.disconnect();
+  activeDock?.bar.remove();
+  activeDock = undefined;
+  root.style.removeProperty('--dock-height');
+}
+function dockDismissed(ad, record = false) {
+  const key = 'la-escena-dock-closed-' + ad.id + '-' + (ad.revision || 'default');
+  try {
+    if (record) sessionStorage.setItem(key, '1');
+    return sessionStorage.getItem(key) === '1';
+  } catch { return false; }
+}
 function stickyAd(ad, preview = false) {
+  removeDock();
   const bar = document.createElement('aside');
   bar.className = 'sticky-ad';
   bar.setAttribute('aria-label', preview ? 'Vista previa de la barra publicitaria' : 'Publicidad inferior');
-  const photo = ad.image ? '<img src="' + esc(ad.image) + '" alt="' + esc(ad.title) + '">' : '';
-  const creative = photo && ad.url ? '<a href="' + esc(ad.url) + '" target="_blank" rel="noopener noreferrer sponsored">' + photo + '</a>' : photo;
-  bar.innerHTML = '<div class="sticky-controls"><button type="button" aria-expanded="true">⌄ Plegar publicidad</button>' +
-    '<button type="button" aria-label="Cerrar publicidad">×</button></div><div class="sticky-content">' +
-    (creative || adMarkup(ad)) + '</div>';
+  bar.innerHTML = '<div class="sticky-controls"><span>Publicidad</span><button type="button" aria-expanded="true">⌄ Plegar publicidad</button>' +
+    '<button type="button" aria-label="Cerrar publicidad">×</button></div><div class="sticky-content">' + bannerCreative(ad) + '</div>';
   const [toggle, close] = bar.querySelectorAll('button');
   const content = bar.querySelector('.sticky-content');
   toggle.onclick = () => {
@@ -111,21 +128,30 @@ function stickyAd(ad, preview = false) {
     toggle.setAttribute('aria-expanded', String(!content.hidden));
     toggle.textContent = content.hidden ? '⌃ Mostrar publicidad' : '⌄ Plegar publicidad';
   };
-  close.onclick = () => bar.remove();
-  document.querySelector('.sticky-ad')?.remove();
+  close.onclick = () => {
+    if (!preview) dockDismissed(ad, true);
+    removeDock();
+  };
+  const observer = new ResizeObserver(() => {
+    root.style.setProperty('--dock-height', bar.offsetHeight + 'px');
+  });
   root.append(bar);
+  observer.observe(bar);
+  activeDock = { bar, observer };
 }
 function campaignSlots(campaigns) {
   const main = root.querySelector('main');
   const rails = {};
-  for (const placement of ['left', 'right', 'below']) {
+  for (const placement of ['top', 'left', 'right', 'below']) {
     const ads = campaigns.filter(ad => adPlacements(ad).includes(placement));
     if (!ads.length) continue;
     const slot = document.createElement('aside');
     slot.className = 'sponsored-slot sponsored-' + placement;
     slot.setAttribute('aria-label', 'Publicidad');
-    slot.innerHTML = ads.map(ad => '<div class="sponsored-card">' + adMarkup(ad) + '</div>').join('');
-    if (placement === 'below') main.append(slot);
+    slot.innerHTML = ads.map(ad => '<div class="sponsored-card">' +
+      (placement === 'top' ? bannerCreative(ad) : adMarkup(ad)) + '</div>').join('');
+    if (placement === 'top') main.before(slot);
+    else if (placement === 'below') main.append(slot);
     else rails[placement] = slot;
   }
   if (rails.left || rails.right) {
@@ -175,7 +201,7 @@ function scheduleAds(article, signal) {
   }
   nextPopup();
 
-  const sticky = scoped.find(ad => adPlacements(ad).includes('sticky') && canShowAd(ad, 'sticky'));
+  const sticky = scoped.find(ad => adPlacements(ad).includes('sticky') && !dockDismissed(ad) && canShowAd(ad, 'sticky'));
   if (sticky) setTimeout(() => {
     if (!canceled() && canShowAd(sticky, 'sticky', true)) stickyAd(sticky);
   }, sticky.delay * 1000);
@@ -335,16 +361,17 @@ function readArticle(editor) {
   return draft;
 }
 const campaignFormats = {
-  popup: 'Popup de entrada', left: 'Lateral izquierdo', right: 'Lateral derecho',
-  below: 'Debajo del contenido', sticky: 'Barra inferior plegable'
+  popup: 'Popup de entrada', top: 'Banner superior', left: 'Lateral izquierdo', right: 'Lateral derecho',
+  below: 'Debajo del contenido', sticky: 'Barra inferior fija y plegable'
 };
 const campaignTargets = { inicio: 'Portada', ...sections };
 const creativeGuide = {
   popup: 'Imagen vertical recomendada de 600 × 900 px (2:3). Se muestra completa dentro del popup.',
-  left: 'Imagen recomendada de 300 × 600 px para el lateral izquierdo. En pantallas angostas pasa debajo del contenido.',
-  right: 'Imagen recomendada de 300 × 600 px para el lateral derecho. En pantallas angostas pasa debajo del contenido.',
+  top: 'Imagen horizontal recomendada de 970 × 90 px. Aparece arriba del contenido.',
+  left: 'Imagen recomendada de 300 × 600 px para el lateral izquierdo. En escritorio acompaña el desplazamiento. En pantallas angostas pasa debajo del contenido.',
+  right: 'Imagen recomendada de 300 × 600 px para el lateral derecho. En escritorio acompaña el desplazamiento. En pantallas angostas pasa debajo del contenido.',
   below: 'Imagen horizontal recomendada de 970 × 250 px para el espacio debajo del contenido.',
-  sticky: 'Imagen horizontal recomendada de 970 × 250 px. Para un diseño más bajo en celular, podés usar 640 × 160 px. La imagen se ajusta al ancho disponible.'
+  sticky: 'Imagen recomendada de 728 × 90 px, o 640 × 160 px para una pieza pensada para celular. La barra se mantiene abajo mientras el lector hace scroll.'
 };
 function campaignEditor(ad) {
   const formats = adPlacements(ad);
@@ -461,7 +488,7 @@ function admin() {
       const format = event.target.dataset.campaignPreview;
       if (format === 'sticky') stickyAd(draft, true);
       else if (format === 'popup') openModal(adMarkup(draft), 'ad-dialog campaign-popup', 'Vista previa de la publicidad');
-      else openModal('<div class="sponsored-card">' + adMarkup(draft) + '</div>', 'ad-dialog sponsored-preview sponsored-preview-' + format, 'Vista previa de la publicidad');
+      else openModal('<div class="sponsored-card">' + (format === 'top' ? bannerCreative(draft) : adMarkup(draft)) + '</div>', 'ad-dialog sponsored-preview sponsored-preview-' + format, 'Vista previa de la publicidad');
     });
     root.querySelector('#preview-ad').onclick = () => {
       const draft = readAd();
@@ -569,6 +596,7 @@ function renderPublic() {
   route = getRoute(location);
   selected = route[0] === 'seccion' && Object.hasOwn(sections, route[1]) ? sections[route[1]] : '';
   pageAds?.abort();
+  removeDock();
   if (modal.open) modal.close();
   pageAds = new AbortController();
   const article = route[0] === 'nota' && articles.find(candidate => candidate.id === route[1]);

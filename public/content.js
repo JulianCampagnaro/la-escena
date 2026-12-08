@@ -14,7 +14,7 @@ export function published(articles, now = Date.now()) {
   );
 }
 
-export const campaignPlacements = ['popup', 'left', 'right', 'below', 'sticky'];
+export const campaignPlacements = ['popup', 'top', 'left', 'right', 'below', 'sticky'];
 
 export function adPlacements(ad) {
   return Array.isArray(ad.placements) ? ad.placements : [ad.placement || 'popup'];

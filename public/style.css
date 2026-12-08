@@ -60,14 +60,25 @@ footer nav a:hover{color:#fff;text-decoration:underline}
 .campaign-popup .ad-image{width:100%;max-height:64dvh;object-fit:contain;background:var(--wash)}
 .campaign-popup .ad-copy{padding:14px 20px 20px}
 .campaign-popup .close{border-color:var(--purple);color:var(--purple-dark)}
-.sticky-ad{position:fixed;z-index:10;inset:auto 12px max(0px,env(safe-area-inset-bottom)) 12px;width:min(970px,calc(100% - 24px));margin-inline:auto;box-shadow:0 4px 26px #13052144;background:white;border:1px solid var(--line);border-radius:12px 12px 0 0;overflow:hidden}
-.sticky-controls{display:flex;justify-content:space-between;align-items:center;background:var(--wash)}
-.sticky-controls button{border:0;background:transparent;color:var(--purple-dark);padding:7px 12px;font-size:13px;font-weight:750;min-height:36px}
-.sticky-controls button:last-child{font-size:21px;line-height:1;min-width:44px}
-.sticky-content img{width:100%;max-height:min(250px,25dvh);object-fit:contain}
-.sticky-content .ad-copy{padding:10px 16px}
-.sticky-content .ad-copy h2{font-size:20px;margin:0}
+#app:has(> .sticky-ad){padding-bottom:var(--dock-height,0px)}
+.sticky-ad{
+  position:fixed;z-index:10;inset:auto 0 0;padding-bottom:env(safe-area-inset-bottom,0px);
+  background:#fff;border-top:1px solid var(--line);box-shadow:0 -4px 24px #23144024
+}
+.sticky-controls{
+  display:flex;align-items:center;justify-content:flex-end;gap:4px;
+  padding-inline:max(8px,calc((100% - 1240px)/2));background:var(--wash)
+}
+.sticky-controls span{margin-right:auto;padding:0 8px;color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:.09em}
+.sticky-controls button{border:0;background:transparent;color:var(--purple-dark);padding:5px 8px;font-size:12px;font-weight:750;min-height:32px}
+.sticky-controls button:last-child{font-size:20px;line-height:1;min-width:44px}
+.sticky-content{width:min(970px,100%);margin-inline:auto;max-height: min(140px,25dvh);overflow:auto}
+.sticky-content[hidden]{display:none}
+.sticky-content img{width:100%;height:auto;max-height:min(100px,20dvh);object-fit:contain}
+.sticky-content .ad-copy{padding:8px 12px;text-align:center}
+.sticky-content .ad-copy h2{font-size:18px;margin:0}
 .sticky-content .ad-copy p{margin:4px 0}
+@media(max-width:720px){.sticky-content img{max-height:min(75px,18dvh)}}
 
 .page-loader[hidden]{display:none}
 .page-loader{
@@ -149,6 +160,8 @@ footer nav a:hover{color:#fff;text-decoration:underline}
 .sponsored-left{grid-area:left}
 .sponsored-right{grid-area:right}
 .sponsored-slot{display:grid;align-content:start;gap:12px;min-width:0}
+.sponsored-top{width:min(970px,calc(100% - 32px));margin:20px auto 0}
+.sponsored-top img,.sponsored-preview-top img{width:100%;max-height:clamp(60px,12dvh,120px);object-fit:contain}
 .sponsored-below{margin-top:28px;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr))}
 .sponsored-card{min-width:0;border:1px solid var(--line);border-radius:12px;background:white;overflow:hidden}
 .sponsored-card .ad-image{width:100%;max-height:240px;object-fit:contain;background:var(--wash)}
@@ -172,7 +185,10 @@ footer nav a:hover{color:#fff;text-decoration:underline}
   .sponsored-layout:has(.sponsored-left):has(.sponsored-right){
     grid-template-areas:"left content right";grid-template-columns:clamp(150px,14vw,235px) minmax(0,1fr) clamp(150px,14vw,235px)
   }
-  .sponsored-left,.sponsored-right{margin-top:36px}
+  .sponsored-left,.sponsored-right{
+    position:sticky;top:16px;align-self:start;margin-top:36px;
+    max-height:calc(100dvh - 32px - var(--dock-height,0px));overflow:auto
+  }
   .sponsored-left .ad-image,.sponsored-right .ad-image{max-height:460px}
   .sponsored-layout .lead h1{font-size:clamp(30px,3.2vw,54px)}
   .sponsored-layout .secondary h2{font-size:clamp(18px,1.9vw,28px)}

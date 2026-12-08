@@ -51,9 +51,10 @@ En **Panel editorial → Identidad y redes**, guardá el **Logo del portal** y e
 En `/admin`, abrí **Campañas por sección → Nueva campaña**. Marcá una o más ubicaciones y elegí las páginas de destino. Marcar una sección incluye sus notas. Cargá la pieza, previsualizá cada ubicación, activá la campaña y guardá.
 
 - **Popup de entrada.** Se recomienda una pieza vertical de **600 × 900 px**. Si el popup general está activo y corresponde mostrarlo, va primero. Después aparecen los popups de campaña en el orden del panel, de a uno, al cerrar el anterior. Usá **Subir en la lista** para cambiar el orden.
-- **Laterales izquierdo y derecho.** Se recomienda una pieza de **300 × 600 px**. En pantallas angostas, los laterales se acomodan debajo del contenido.
+- **Banner superior.** Imagen de **970 × 90 px** recomendada. Aparece encima de las noticias de la portada, sección o nota seleccionada.
+- **Laterales izquierdo y derecho.** Se recomienda una pieza de **300 × 600 px**. En escritorio acompañan el desplazamiento hasta llegar al final del contenido. En pantallas angostas pasan debajo.
 - **Debajo del contenido.** Se recomienda una pieza horizontal de **970 × 250 px**. Pueden aparecer varias campañas.
-- **Barra inferior plegable.** Se recomienda **970 × 250 px** o **640 × 160 px** para una pieza más baja en celular. Se muestra la primera campaña elegible para la barra.
+- **Barra inferior fija y plegable.** Se recomienda **728 × 90 px**, o **640 × 160 px** para una pieza móvil. Permanece en pantalla durante el desplazamiento. Si el lector la cierra, esa campaña queda oculta durante la sesión. Se muestra la primera campaña elegible para la barra.
 
 Podés cargar PNG, JPG, WebP o GIF de hasta 2 MB. La demora y la frecuencia aplican a los popups y a la barra plegable. Los espacios de la página muestran los anuncios al cargar.
 
