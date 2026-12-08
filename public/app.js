@@ -4,16 +4,17 @@ const modal = document.querySelector('#modal');
 const icons = { search: '<circle cx="10.8" cy="10.8" r="6.4"/><path d="m16 16 4 4"/>', arrow: '<path d="M4 12h15m-6-6 6 6-6 6"/>', Instagram: '<rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><path d="M17.5 6.5h.01"/>', TikTok: '<path d="M14 3v13a4 4 0 1 1-4-4m4-9c0 4 2.5 6 6 6"/>', YouTube: '<rect x="3" y="5" width="18" height="14" rx="4"/><path d="m10 9 5 3-5 3z"/>', Facebook: '<path d="M14 21V11h4m-7 0h3V7c0-2 1-3 3-3h2"/>', menu: '<path d="M4 6h16M4 12h16M4 18h16"/>', close: '<path d="m6 6 12 12M18 6 6 18"/>' };
 const icon = name => '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + icons[name] + '</svg>';
 const esc = (value = '') => String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
-const request = async (url, method = 'GET', data) => {
-  const response = await fetch(url, { method, ...(data ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) } : {}) });
+const request = async (url, method = 'GET', data, signal) => {
+  const response = await fetch(url, { method, signal, ...(data ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) } : {}) });
   const result = await response.json();
   if (!response.ok) throw Object.assign(new Error(result.error), { status: response.status });
   return result;
 };
 let settings;
 let articles;
-const route = location.pathname.split('/').filter(Boolean);
-const selected = Object.hasOwn(sections, route[1]) ? sections[route[1]] : '';
+const getRoute = url => url.pathname.split('/').filter(Boolean);
+let route = getRoute(location);
+let selected = '';
 const isAdmin = route[0] === 'admin';
 const siteName = () => settings.name || 'La Escena';
 const brand = () => '<a href="/" aria-label="' + esc(siteName()) + ', inicio" class="brand">' + (settings.logo ? '<img src="' + esc(settings.logo) + '" alt="' + esc(siteName()) + '">' : '<span class="brand-icon">✦</span>' + (siteName() === 'La Escena' ? '<span>la<span class="accent">escena</span><b>.</b></span>' : '<span class="custom-brand">' + esc(siteName()) + '</span>')) + '</a>';
@@ -149,7 +150,8 @@ function canShowAd(ad, format, record = false) {
   } catch {}
   return true;
 }
-function scheduleAds(article) {
+function scheduleAds(article, signal) {
+  const canceled = () => signal.aborted || leavingPage;
   const target = !route.length ? 'inicio' : route[0] === 'seccion' && selected ? route[1] :
     Object.keys(sections).find(key => sections[key] === article?.category);
   const scoped = (settings.campaigns || []).filter(ad => ad.targets.includes(target));
@@ -161,13 +163,13 @@ function scheduleAds(article) {
 
   function nextPopup() {
     const ad = popups.shift();
-    if (!ad || leavingPage) return;
+    if (!ad || canceled()) return;
     function show() {
-      if (leavingPage) return;
-      if (modal.open) { modal.addEventListener('close', show, { once: true }); return; }
+      if (canceled()) return;
+      if (modal.open) { modal.addEventListener('close', show, { once: true, signal }); return; }
       if (!canShowAd(ad, 'popup', true)) { nextPopup(); return; }
       openModal(adMarkup(ad), ad.id ? 'ad-dialog campaign-popup' : 'ad-dialog', 'Publicidad');
-      modal.addEventListener('close', () => setTimeout(nextPopup, 250), { once: true });
+      modal.addEventListener('close', () => setTimeout(nextPopup, 250), { once: true, signal });
     }
     setTimeout(show, Math.max(0, started + ad.delay * 1000 - Date.now()));
   }
@@ -175,7 +177,7 @@ function scheduleAds(article) {
 
   const sticky = scoped.find(ad => adPlacements(ad).includes('sticky') && canShowAd(ad, 'sticky'));
   if (sticky) setTimeout(() => {
-    if (!leavingPage && canShowAd(sticky, 'sticky', true)) stickyAd(sticky);
+    if (!canceled() && canShowAd(sticky, 'sticky', true)) stickyAd(sticky);
   }, sticky.delay * 1000);
 }
 function connectHeader() {
@@ -546,72 +548,179 @@ function hideLoader() {
   root.removeAttribute('aria-busy');
   leavingPage = false;
 }
-function showLoader({ navigation = false } = {}) {
+function showLoader({ navigation = false, cover = true } = {}) {
   clearTimeout(loaderTimer);
   progress.hidden = false;
   root.setAttribute('aria-busy', 'true');
-  loaderTimer = setTimeout(() => { loader.hidden = false; }, 180);
+  if (cover) loaderTimer = setTimeout(() => { loader.hidden = false; }, 180);
   if (navigation) {
     leavingPage = true;
     clearTimeout(navigationTimeout);
     navigationTimeout = setTimeout(hideLoader, 10000);
   }
 }
+const publicPath = /^\/(?:archivo|contacto|privacidad|baja|seccion\/[a-z]+|nota\/[a-z0-9-]+)?\/?$/;
+let displayedUrl = new URL(location.href);
+let navigation;
+let pageAds;
+const scrollPositions = new Map();
+
+function renderPublic() {
+  route = getRoute(location);
+  selected = route[0] === 'seccion' && Object.hasOwn(sections, route[1]) ? sections[route[1]] : '';
+  pageAds?.abort();
+  if (modal.open) modal.close();
+  pageAds = new AbortController();
+  const article = route[0] === 'nota' && articles.find(candidate => candidate.id === route[1]);
+  const pages = ['contacto', 'privacidad', 'baja'];
+  const content = !route.length ? home() : route[0] === 'seccion' && selected ? category() : route[0] === 'archivo' ? archive() : pages.includes(route[0]) ? information(route[0]) : story(article);
+  root.innerHTML = header() + content + footer();
+  const label = article?.title || ({ archivo: 'Archivo', contacto: 'Contacto', privacidad: 'Privacidad', baja: 'Baja del boletín' })[route[0]] || selected;
+  document.title = label ? label + ' | ' + siteName() : route.length ? 'Página no encontrada | ' + siteName() : siteName() + ' | Espectáculos y cultura pop';
+  connectHeader();
+  const share = root.querySelector('#share');
+  if (share) share.onclick = async () => {
+    try { await navigator.clipboard.writeText(location.href); share.textContent = 'Enlace copiado'; }
+    catch { window.prompt('Copiá el enlace de la nota', location.href); }
+  };
+  const signup = root.querySelector('#subscribe');
+  if (signup) signup.onsubmit = async event => {
+    event.preventDefault();
+    const status = signup.querySelector('[role=status]');
+    try {
+      await request('/api/newsletter', 'POST', { email: new FormData(signup).get('email') });
+      signup.reset();
+      status.textContent = 'Recibimos tu solicitud.';
+    } catch (error) { status.textContent = error.message; }
+  };
+  const unsubscribe = root.querySelector('#unsubscribe');
+  if (unsubscribe) unsubscribe.onclick = async () => {
+    const status = root.querySelector('.info [role=status]');
+    try {
+      await request('/api/newsletter/unsubscribe', 'POST', { token: new URLSearchParams(location.search).get('token') });
+      unsubscribe.disabled = true;
+      status.textContent = 'Tu baja quedó confirmada.';
+    } catch (error) { status.textContent = error.message; }
+  };
+  if (route[0] !== 'baja') scheduleAds(article, pageAds.signal);
+}
+
+function positionPage(url, restore) {
+  if (!restore && url.hash) {
+    let id;
+    try { id = decodeURIComponent(url.hash.slice(1)); } catch { return; }
+    const target = document.getElementById(id);
+    if (target) { target.scrollIntoView({ behavior: 'instant' }); return; }
+  }
+  window.scrollTo({ top: restore ? scrollPositions.get(url.href) || 0 : 0, behavior: 'instant' });
+}
+
+async function navigate(url, { restore = false } = {}) {
+  navigation?.abort();
+  const controller = new AbortController();
+  navigation = controller;
+  scrollPositions.set(displayedUrl.href, window.scrollY);
+  showLoader({ navigation: true, cover: false });
+  if (modal.open) modal.close();
+  try {
+    const next = await request('/api/settings', 'GET', undefined, AbortSignal.any([controller.signal, AbortSignal.timeout(9000)]));
+    if (controller.signal.aborted) return;
+    function commit() {
+      if (controller.signal.aborted) return;
+      if (!restore) history.pushState(null, '', url);
+      displayedUrl = new URL(location.href);
+      settings = next;
+      articles = settings.articles || demo;
+      hideLoader();
+      renderPublic();
+      const heading = root.querySelector('main h1, main h2');
+      if (heading) {
+        heading.tabIndex = -1;
+        heading.focus({ preventScroll: true });
+      }
+      positionPage(url, restore);
+    }
+    if (typeof document.startViewTransition === 'function' && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      await document.startViewTransition(commit).updateCallbackDone;
+    } else {
+      commit();
+      if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        root.querySelector('main')?.animate([{ opacity: .72 }, { opacity: 1 }], { duration: 180, easing: 'ease-out' });
+      }
+    }
+  } catch {
+    if (controller.signal.aborted) return;
+    if (restore) { location.reload(); return; }
+    let status = document.querySelector('#navigation-error');
+    if (!status) {
+      status = document.createElement('p');
+      status.id = 'navigation-error';
+      status.setAttribute('role', 'status');
+      document.body.append(status);
+    }
+    status.textContent = 'No pudimos abrir esa página. Volvé a intentarlo.';
+  } finally {
+    if (navigation === controller) {
+      navigation = undefined;
+      hideLoader();
+    }
+  }
+}
+
 document.addEventListener('click', event => {
   if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
   const anchor = event.target.closest('a[href]');
   if (!anchor || (anchor.target && anchor.target !== '_self') || anchor.hasAttribute('download')) return;
   const url = new URL(anchor.href, location.href);
-  if (url.origin !== location.origin || !/^\/(?:admin|archivo|contacto|privacidad|baja|seccion\/[a-z]+|nota\/[a-z0-9-]+)?\/?$/.test(url.pathname)) return;
-  if (url.pathname === location.pathname && url.search === location.search && url.hash) return;
-  showLoader({ navigation: true });
-  if (modal.open) modal.close();
+  if (url.origin !== location.origin) return;
+  if (url.pathname === location.pathname && url.search === location.search) return;
+  if (!isAdmin && settings && publicPath.test(url.pathname)) {
+    event.preventDefault();
+    document.querySelector('#navigation-error')?.remove();
+    void navigate(url);
+  } else if (publicPath.test(url.pathname) || url.pathname === '/admin') {
+    showLoader({ navigation: true });
+    if (modal.open) modal.close();
+  }
 });
 document.addEventListener('submit', event => {
-  if (!event.defaultPrevented && event.target.matches('.archive-filter')) showLoader({ navigation: true });
+  if (event.defaultPrevented || !event.target.matches('.archive-filter')) return;
+  event.preventDefault();
+  const url = new URL(event.target.action);
+  url.search = new URLSearchParams(new FormData(event.target));
+  document.querySelector('#navigation-error')?.remove();
+  void navigate(url);
 });
+if (!isAdmin) {
+  history.scrollRestoration = 'manual';
+  window.addEventListener('popstate', () => {
+    const url = new URL(location.href);
+    if (url.pathname === displayedUrl.pathname && url.search === displayedUrl.search) {
+      navigation?.abort();
+      navigation = undefined;
+      hideLoader();
+      displayedUrl = url;
+      positionPage(url, !url.hash);
+      return;
+    }
+    if (publicPath.test(url.pathname)) void navigate(url, { restore: true });
+  });
+}
 window.addEventListener('pageshow', event => { if (event.persisted) hideLoader(); });
 showLoader();
 try {
-  settings = await request('/api/settings');
+  settings = await request('/api/settings', 'GET', undefined, AbortSignal.timeout(9000));
   articles = settings.articles || demo;
   if (isAdmin) {
     const session = await request('/api/session');
     if (session.authenticated) await loadAdmin(); else login();
   } else {
-    const article = route[0] === 'nota' && articles.find(candidate => candidate.id === route[1]);
-    const pages = ['contacto', 'privacidad', 'baja'];
-    const content = !route.length ? home() : route[0] === 'seccion' && selected ? category() : route[0] === 'archivo' ? archive() : pages.includes(route[0]) ? information(route[0]) : story(article);
-    root.innerHTML = header() + content + footer();
-    connectHeader();
-    const share = root.querySelector('#share');
-    if (share) share.onclick = async () => {
-      try { await navigator.clipboard.writeText(location.href); share.textContent = 'Enlace copiado'; }
-      catch { window.prompt('Copiá el enlace de la nota', location.href); }
-    };
-    const signup = root.querySelector('#subscribe');
-    if (signup) signup.onsubmit = async event => {
-      event.preventDefault();
-      const status = signup.querySelector('[role=status]');
-      try {
-        await request('/api/newsletter', 'POST', { email: new FormData(signup).get('email') });
-        signup.reset();
-        status.textContent = 'Recibimos tu solicitud.';
-      } catch (error) { status.textContent = error.message; }
-    };
-    const unsubscribe = root.querySelector('#unsubscribe');
-    if (unsubscribe) unsubscribe.onclick = async () => {
-      const status = root.querySelector('.info [role=status]');
-      try {
-        await request('/api/newsletter/unsubscribe', 'POST', { token: new URLSearchParams(location.search).get('token') });
-        unsubscribe.disabled = true;
-        status.textContent = 'Tu baja quedó confirmada.';
-      } catch (error) { status.textContent = error.message; }
-    };
-    if (route[0] !== 'baja') scheduleAds(article);
+    renderPublic();
+    if (location.hash) positionPage(new URL(location.href), false);
   }
 } catch (error) {
   root.innerHTML = '<main class="wrap inner"><h1>No pudimos cargar el portal</h1><p>' + esc(error.message) + '</p><a class="pill" href="/">Volver a intentar</a></main>';
 } finally {
+  document.documentElement.classList.remove('portal-booting');
   hideLoader();
 }

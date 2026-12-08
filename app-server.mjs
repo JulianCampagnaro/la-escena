@@ -5,7 +5,7 @@ import { email, mediaPattern, normalize, persistInlineMedia, publicSettings } fr
 import { html, pageInfo, rss, sitemap } from './seo.mjs';
 import { runtime } from './runtime.mjs';
 import { mediaTypes } from './media.mjs';
-import template from './template.mjs';
+import template, { bootScript } from './template.mjs';
 import { siteIcon } from './identity.mjs';
 import { accountChanges, accountView, passwordMatches, username } from './accounts.mjs';
 
@@ -19,6 +19,7 @@ const mime = { html: 'text/html; charset=utf-8', css: 'text/css; charset=utf-8',
 const json = 'application/json; charset=utf-8';
 const sessionLife = 8 * 3600000;
 const cookieKey = 'la_escena_session';
+const bootHash = createHash('sha256').update(bootScript).digest('base64');
 
 class ResponseError extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -30,7 +31,7 @@ function send(res, status, body, type = json, headers = {}) {
     'X-Frame-Options': 'DENY',
     'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
     ...(process.env.VERCEL === '1' ? { 'Strict-Transport-Security': 'max-age=31536000' } : {}),
-    'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://*.public.blob.vercel-storage.com; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    'Content-Security-Policy': "default-src 'self'; script-src 'self' 'sha256-" + bootHash + "'; style-src 'self'; img-src 'self' data: https://*.public.blob.vercel-storage.com; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
     ...headers
   });
   res.end(type === json ? JSON.stringify(body) : body);

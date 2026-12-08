@@ -189,3 +189,15 @@ footer nav a:hover{color:#fff;text-decoration:underline}
 .account-form .notice{margin:0}
 .account-form .pill{justify-self:start}
 @media(max-width:620px){.account-form{grid-template-columns:1fr}}
+
+/* Keep server-rendered fallback content available when scripts are disabled. */
+.portal-booting #app{visibility:hidden}
+.portal-booting .page-loader[hidden]{display:grid}
+.portal-booting #navigation-progress[hidden]{display:block}
+::view-transition-old(root){animation-duration:135ms}
+::view-transition-new(root){animation-duration:210ms}
+#navigation-error{
+  position:fixed;inset:auto 16px 16px auto;z-index:103;max-width:min(360px,calc(100% - 32px));margin:0;
+  padding:12px 16px;border-radius:9px;background:var(--ink);color:white;font-size:14px
+}
+#app main :is(h1,h2)[tabindex="-1"]:focus{outline:none}
