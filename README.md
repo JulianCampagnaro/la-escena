@@ -62,8 +62,8 @@ Si usás el archivo `.bundle`, clonalo primero con `git clone la-escena.bundle l
 
 | Variable | Uso en Vercel |
 | --- | --- |
-| `DATABASE_URL` | Cadena de conexión de Postgres. Usá la URL agrupada del proveedor si está disponible. Si la integración la agrega con otro nombre, copiala a `DATABASE_URL`. |
-| `BLOB_READ_WRITE_TOKEN` | Token del almacén público de Vercel Blob. Vercel suele agregarlo al conectar el almacén al proyecto. |
+| `DATABASE_URL` | Cadena de conexión de Postgres. Usá la URL agrupada del proveedor si está disponible. También se detectan `DATABASE_DATABASE_URL`, `DATABASE_POSTGRES_URL` y `POSTGRES_URL` cuando las crea la integración. |
+| `BLOB_STORE_ID` | Identificador que Vercel agrega al conectar Blob con autenticación OIDC. Si la integración entrega un token clásico, también se admite `BLOB_READ_WRITE_TOKEN`. |
 | `ADMIN_PASSWORD` | Contraseña propia del panel editorial. |
 | `SITE_URL` | URL pública del sitio con HTTPS. Se usa para RSS, sitemap y enlaces de baja. Si se omite, se usa el dominio de producción que informa Vercel. |
 

@@ -9,7 +9,7 @@ if (!DATABASE_URL || !BLOB_READ_WRITE_TOKEN) throw new Error('Configurá DATABAS
 const directory = resolve(DATA_DIR || 'data');
 const snapshot = { ...initial, ...JSON.parse(await readFile(join(directory, 'settings.json'), 'utf8')) };
 const database = openPostgres(DATABASE_URL);
-const media = blobMedia(database.media, BLOB_READ_WRITE_TOKEN);
+const media = blobMedia(database.media, { token: BLOB_READ_WRITE_TOKEN });
 
 try {
   const files = await readdir(join(directory, 'media')).catch(error => {

@@ -23,13 +23,13 @@ export function localMedia(directory) {
   };
 }
 
-export function blobMedia(registry, token, write = put) {
+export function blobMedia(registry, credentials, write = put) {
   return {
     async save(input) {
       const file = decodeMedia(input);
       if (!await registry.find(file.filename)) {
         const result = await write('la-escena/media/' + file.filename, file.bytes, {
-          token, access: 'public', addRandomSuffix: false, allowOverwrite: true,
+          ...credentials, access: 'public', addRandomSuffix: false, allowOverwrite: true,
           contentType: mediaTypes[file.filename.split('.').at(-1)]
         });
         await registry.add(file.filename, result.url);

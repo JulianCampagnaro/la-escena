@@ -33,16 +33,22 @@ function localAccess() {
   };
 }
 
+export function remoteConfig(env) {
+  const databaseUrl = env.DATABASE_URL || env.DATABASE_DATABASE_URL || env.DATABASE_POSTGRES_URL || env.POSTGRES_URL;
+  const blob = env.BLOB_READ_WRITE_TOKEN ? { token: env.BLOB_READ_WRITE_TOKEN } :
+    env.BLOB_STORE_ID ? { storeId: env.BLOB_STORE_ID } : null;
+  return { databaseUrl, blob };
+}
+
 export async function runtime(env) {
-  const databaseUrl = env.DATABASE_URL;
-  const blobToken = env.BLOB_READ_WRITE_TOKEN;
-  if (env.VERCEL === '1' && (!databaseUrl || !blobToken || !env.ADMIN_PASSWORD)) {
-    throw new Error('Configurá DATABASE_URL, BLOB_READ_WRITE_TOKEN y ADMIN_PASSWORD en Vercel.');
+  const { databaseUrl, blob } = remoteConfig(env);
+  if (env.VERCEL === '1' && (!databaseUrl || !blob || !env.ADMIN_PASSWORD)) {
+    throw new Error('Conectá Postgres y Vercel Blob y configurá ADMIN_PASSWORD en Vercel.');
   }
-  if (databaseUrl || blobToken) {
-    if (!databaseUrl || !blobToken) throw new Error('Para usar almacenamiento remoto configurá DATABASE_URL y BLOB_READ_WRITE_TOKEN.');
+  if (databaseUrl || blob) {
+    if (!databaseUrl || !blob) throw new Error('Para usar almacenamiento remoto conectá Postgres y Vercel Blob.');
     const database = openPostgres(databaseUrl);
-    return { store: database, sessions: database.sessions, limits: database.limits, media: blobMedia(database.media, blobToken) };
+    return { store: database, sessions: database.sessions, limits: database.limits, media: blobMedia(database.media, blob) };
   }
   const directory = resolve(env.DATA_DIR || 'data');
   return { store: await loadStore(directory), media: localMedia(join(directory, 'media')), ...localAccess() };

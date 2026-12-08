@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { blobMedia } from '../media.mjs';
 import { openPostgres } from '../postgres.mjs';
+import { remoteConfig } from '../runtime.mjs';
 
 test('Blob conserva las URLs locales y reutiliza imágenes idénticas', async () => {
   const bytes = await readFile(new URL('../public/img/portada.webp', import.meta.url));
@@ -13,11 +14,12 @@ test('Blob conserva las URLs locales y reutiliza imágenes idénticas', async ()
     find: key => entries.get(key),
     add: (key, url) => entries.set(key, url),
     list: () => [...entries.keys()]
-  }, 'test-token', async (path, body, options) => {
+  }, { storeId: 'store_fixture' }, async (path, body, options) => {
     writes++;
     assert.deepEqual(body, bytes);
     assert.equal(options.contentType, 'image/webp');
     assert.equal(options.access, 'public');
+    assert.equal(options.storeId, 'store_fixture');
     return { url: 'https://test.public.blob.vercel-storage.com/' + path };
   });
   const path = await media.save(data);
@@ -54,4 +56,13 @@ test('Postgres conserva estado y sesión entre instancias y serializa escrituras
   } finally {
     await Promise.all([first.close(), second.close()]);
   }
+});
+
+test('Vercel puede usar las variables entregadas por las integraciones', () => {
+  assert.deepEqual(remoteConfig({ DATABASE_POSTGRES_URL: 'pooled', BLOB_STORE_ID: 'store_fixture' }), {
+    databaseUrl: 'pooled', blob: { storeId: 'store_fixture' }
+  });
+  assert.deepEqual(remoteConfig({ DATABASE_URL: 'explicit', DATABASE_POSTGRES_URL: 'pooled', BLOB_READ_WRITE_TOKEN: 'fixture' }), {
+    databaseUrl: 'explicit', blob: { token: 'fixture' }
+  });
 });
