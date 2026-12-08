@@ -1,3 +1,4 @@
+import { defaultTheme, normalizeTheme, themeColors, themeFonts, themeLevels, themeVariables, themeWarnings } from '/theme.js';
 import { adPlacements, campaignPlacements, demo, sections } from "/content.js";
 const root = document.querySelector('#app');
 const modal = document.querySelector('#modal');
@@ -548,11 +549,12 @@ const workspaceViews = {
   medios: ['Medios', 'Subí imágenes y reutilizalas en notas, logos o anuncios.', '▧'],
   publicidad: ['Publicidad', 'Gestioná campañas, popups y banners por sección.', '◇'],
   identidad: ['Identidad y redes', 'Editá el nombre, el logo y los enlaces de tu medio.', '✦'],
+  apariencia: ['Apariencia', 'Personalizá las tipografías y los colores del sitio.', '◐'],
   usuarios: ['Usuarios y roles', 'Creá cuentas y administrá los permisos del equipo.', '◎'],
   boletin: ['Boletín', 'Consultá y descargá los suscriptores.', '✉︎'],
   estadisticas: ['Estadísticas', 'Consultá visitas, clics y rendimiento publicitario.', '▥']
 };
-const editableViews = ['notas', 'publicidad', 'identidad'];
+const editableViews = ['notas', 'publicidad', 'identidad', 'apariencia'];
 
 function workspacePanel(key, content) {
   return '<section class="workspace-view" id="' + key + '" data-view="' + key + '" hidden>' + content + '</section>';
@@ -585,6 +587,60 @@ function identityPanel() {
       ${inputField('Correo de contacto', 'site-contact', settings.contact, 'type="email" maxlength="254"')}
       ${Object.entries(settings.socials).map(([name, value]) => inputField(name, 'social-' + name, value, 'type="url" placeholder="https://"')).join('')}
     </section></div>`);
+}
+
+function applyAppearance(element, theme) {
+  for (const [name, value] of Object.entries(themeVariables(theme))) element.style.setProperty(name, value);
+}
+function appearanceFields(theme) {
+  const fonts = Object.fromEntries(Object.entries(themeFonts).map(([key, [label]]) => [key, label]));
+  const weights = { 400: 'Normal', 500: 'Medio', 600: 'Seminegrita', 700: 'Negrita', 750: 'Negrita de portada', 800: 'Extra negrita', 900: 'Máximo' };
+  return Object.entries(themeLevels).map(([key, title]) => `<fieldset class="theme-type"><legend>${title}</legend>
+    <label>Fuente<select name="theme-${key}-font">${options(fonts, theme.type[key].font)}</select></label>
+    <label>Tamaño (%)<input type="number" name="theme-${key}-size" min="80" max="135" required value="${theme.type[key].size}"></label>
+    <label>Grosor<select name="theme-${key}-weight">${options(weights, String(theme.type[key].weight))}</select></label>
+  </fieldset>`).join('');
+}
+function appearancePanel() {
+  const theme = normalizeTheme(settings.theme);
+  return workspacePanel('apariencia', `<div class="appearance-layout">
+    <div class="appearance-controls">
+      <section class="panel">
+        <div class="workspace-section-heading"><div><h2>Tipografía</h2><p>Elegí la fuente, el tamaño y el grosor de cada nivel.</p></div></div>
+        ${appearanceFields(theme)}
+      </section>
+      <section class="panel">
+        <div class="workspace-section-heading"><h2>Colores</h2><button type="button" class="pill" id="theme-reset">Restablecer apariencia</button></div>
+        <div class="theme-palette">${Object.entries(themeColors).map(([key, title]) => `<label>
+          <input type="color" name="theme-${key}" value="${theme.colors[key]}"><span>${title}<output data-color="${key}">${theme.colors[key]}</output></span>
+        </label>`).join('')}</div>
+        <p class="notice theme-warning" role="status"></p>
+      </section>
+    </div>
+    <section class="panel appearance-preview"><h2>Vista previa</h2>
+      <div class="theme-sample portal-theme">
+        <div class="theme-sample-header"><strong>${esc(siteName())}</strong><span>Portada · TV</span></div>
+        <div class="theme-sample-main">
+          <p class="eyebrow"><span></span> ESPECTÁCULOS</p>
+          <h3 class="sample-headline">Las historias que dan que hablar</h3>
+          <h4 class="sample-section">Últimas noticias</h4>
+          <div class="theme-sample-card"><h5 class="sample-card-title">La noticia destacada del día</h5><p>Así se ven los títulos de tarjetas y el texto de las notas en tu portal.</p></div>
+          <span class="button">Leer la nota</span>
+        </div>
+        <div class="theme-sample-footer">© ${esc(siteName())}</div>
+      </div>
+    </section>
+  </div>`);
+}
+function appearanceFromForm(form) {
+  return normalizeTheme({
+    type: Object.fromEntries(Object.keys(themeLevels).map(key => [key, {
+      font: form.elements['theme-' + key + '-font'].value,
+      size: form.elements['theme-' + key + '-size'].value,
+      weight: form.elements['theme-' + key + '-weight'].value
+    }])),
+    colors: Object.fromEntries(Object.keys(themeColors).map(key => [key, form.elements['theme-' + key].value]))
+  });
 }
 
 function advertisingPanel() {
@@ -650,7 +706,7 @@ function buildWorkspace(views, actor) {
         ${workspaceSummary(views)}
         <form id="settings" novalidate>
           ${notesPanel(actor.role === 'author')}
-          ${isManager ? advertisingPanel() + identityPanel() : ''}
+          ${isManager ? advertisingPanel() + identityPanel() + appearancePanel() : ''}
           <div class="save-row workspace-save" hidden><div><strong id="workspace-save-state">Cambios guardados</strong><p class="notice" role="status"></p></div>
           <button class="button">Guardar cambios ${icon('arrow')}</button></div>
         </form>
@@ -854,6 +910,28 @@ function admin() {
   form.addEventListener('editor-change', changed);
   filterNotes();
   showView(location.hash.slice(1), false);
+  if (isManager) {
+    const appearance = form.querySelector('#apariencia');
+    const preview = appearance.querySelector('.theme-sample');
+    function refreshAppearance() {
+      const theme = appearanceFromForm(form);
+      applyAppearance(preview, theme);
+      for (const output of appearance.querySelectorAll('[data-color]')) output.value = theme.colors[output.dataset.color];
+      const warnings = themeWarnings(theme);
+      appearance.querySelector('.theme-warning').textContent = warnings.length
+        ? 'Contraste bajo: ' + warnings.join('; ') + '.' : '';
+    }
+    appearance.addEventListener('input', refreshAppearance);
+    appearance.querySelector('#theme-reset').onclick = () => {
+      for (const [key, style] of Object.entries(defaultTheme.type)) {
+        for (const [option, value] of Object.entries(style)) form.elements['theme-' + key + '-' + option].value = value;
+      }
+      for (const [key, color] of Object.entries(defaultTheme.colors)) form.elements['theme-' + key].value = color;
+      refreshAppearance();
+      changed();
+    };
+    refreshAppearance();
+  }
   function readAd() {
     const value = name => form.elements['ad-' + name].value;
     return { enabled: form.elements.enabled.checked, placement: value('placement'), title: value('title'), description: value('description'), image: value('image'), url: value('url'), button: value('button'), delay: value('delay'), frequency: value('frequency') };
@@ -974,7 +1052,7 @@ function admin() {
         name: form.elements['site-name'].value, description: form.elements['site-description'].value,
         contact: form.elements['site-contact'].value, logo: form.elements.logo.value,
         socials: Object.fromEntries(Object.keys(settings.socials).map(name => [name, form.elements['social-' + name].value])),
-        ad: readAd(), campaigns: [...campaigns.children].map(readCampaign)
+        theme: appearanceFromForm(form), ad: readAd(), campaigns: [...campaigns.children].map(readCampaign)
       });
       settings = await request('/api/admin/settings', 'PUT', update);
       articles = settings.articles || demo;
@@ -1039,6 +1117,8 @@ function renderPublic() {
   removeDock();
   if (modal.open) modal.close();
   pageAds = new AbortController();
+  applyAppearance(document.documentElement, settings.theme);
+  document.querySelector('meta[name="theme-color"]').content = normalizeTheme(settings.theme).colors.accent;
   const article = route[0] === 'nota' && articles.find(candidate => candidate.id === route[1]);
   const pages = ['contacto', 'privacidad', 'baja'];
   const content = !route.length ? home() : route[0] === 'seccion' && selected ? category() : route[0] === 'archivo' ? archive() : pages.includes(route[0]) ? information(route[0]) : story(article);

@@ -6,6 +6,7 @@ import { html, pageInfo, rss, sitemap } from './seo.mjs';
 import { runtime } from './runtime.mjs';
 import { mediaTypes } from './media.mjs';
 import template, { bootScript } from './template.mjs';
+import { themeVariables } from './public/theme.js';
 import { siteIcon } from './identity.mjs';
 import { analyticsCounters, analyticsDay, analyticsReport, analyticsStart } from './analytics.mjs';
 import { accountChanges, accountView, passwordMatches, username } from './accounts.mjs';
@@ -134,7 +135,7 @@ const csvCell = raw => '"' + String(raw).replace(/^[=+@\-\t\r\n]/, char => "'" +
 function newsletterCsv(config) {
   return ['correo,fecha,baja', ...config.subscribers.map(item => [item.email, item.createdAt, site + '/baja?token=' + item.token].map(csvCell).join(','))].join('\r\n');
 }
-const publicFiles = /^\/(app\.js|content\.js|style\.css|img\/(portada|tv|pareja|musica)\.webp)$/;
+const publicFiles = /^\/(app\.js|content\.js|theme\.js|style\.css|img\/(portada|tv|pareja|musica)\.webp)$/;
 const appRoutes = /^\/(?:admin|archivo|contacto|privacidad|baja|seccion\/[a-z]+|nota\/[a-z0-9-]+)?$/;
 
 export async function handleRequest(req, res, requestPath = new URL(req.url, 'http://localhost').pathname) {
@@ -263,6 +264,11 @@ export async function handleRequest(req, res, requestPath = new URL(req.url, 'ht
       return send(res, 200, newsletterCsv(await store.get()), 'text/csv; charset=utf-8', { 'Content-Disposition': 'attachment; filename="suscriptores.csv"' });
     }
     if (method === 'GET' || method === 'HEAD') {
+      if (path === '/tema.css') {
+        const { theme } = await store.get();
+        const rules = Object.entries(themeVariables(theme)).map(([name, value]) => name + ':' + value).join(';');
+        return send(res, 200, method === 'HEAD' ? '' : '.portal-theme{' + rules + '}', mime.css, { 'Cache-Control': 'public, max-age=60' });
+      }
       if (['/favicon.png', '/favicon.ico', '/apple-touch-icon.png'].includes(path)) {
         if (path === '/favicon.ico') return send(res, 302, '', 'text/plain; charset=utf-8', { Location: '/favicon.png' });
         if (method === 'HEAD') return send(res, 200, '', mime.png);

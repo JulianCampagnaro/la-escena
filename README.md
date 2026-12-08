@@ -36,6 +36,12 @@ El panel abre en **Resumen**, con accesos a las tareas según tu rol. **Notas** 
 
 Podés cambiar de pantalla mientras estás editando. **Guardar cambios** guarda juntos los cambios pendientes de notas, publicidad e identidad. Las cuentas se guardan desde su propio formulario y las imágenes se suben en el momento.
 
+## Apariencia del sitio
+
+En **Panel editorial → Apariencia**, un administrador puede elegir fuente, tamaño relativo y grosor para titulares principales, secciones, tarjetas, texto y navegación. También puede editar siete colores: acento, fondo, tarjetas, texto principal, texto secundario, encabezado y pie.
+
+La vista previa muestra los cambios al instante y avisa si alguna combinación de texto y fondo tiene poco contraste. Usá **Guardar cambios** para aplicar los ajustes al sitio público. **Restablecer apariencia** devuelve los valores originales y también requiere guardar. Las familias disponibles usan fuentes del sistema del lector con alternativas. Su aspecto puede variar según el dispositivo.
+
 ## Estadísticas
 
 Desde el acceso de administrador, abrí **Estadísticas** para consultar los últimos 7, 30 o 90 días. El detalle separa notas, páginas, acciones y publicidad. Las visitas y los clics son recuentos de eventos, no de personas únicas. La publicidad se agrupa por campaña y ubicación, y muestra impresiones, clics y CTR (clics divididos por impresiones).

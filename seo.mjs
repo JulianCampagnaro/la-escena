@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { normalizeTheme } from './public/theme.js';
 import { iconVersion } from './identity.mjs';
 import { sections } from './public/content.js';
 
@@ -38,7 +40,12 @@ export function html(template, path, config, site) {
   const identity = '<link rel="icon" type="image/png" sizes="32x32" href="/favicon.png' + iconQuery + '">' +
     '<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png' + iconQuery + '">' +
     '<meta name="apple-mobile-web-app-title" content="' + escape(config.name) + '"><meta name="application-name" content="' + escape(config.name) + '">';
-  return template.replace('<!--HEAD-->', () => '<title>' + escape(label) + '</title><meta name="description" content="' + escape(description) + '"><meta property="og:title" content="' + escape(label) + '"><meta property="og:description" content="' + escape(description) + '"><meta property="og:type" content="' + (article ? 'article' : 'website') + '"><link rel="alternate" type="application/rss+xml" title="RSS" href="/rss.xml">' + robots + canonical + photo + structured + identity)
+  const publicPage = path !== '/admin';
+  const theme = normalizeTheme(config.theme);
+  const themeVersion = createHash('sha256').update(JSON.stringify(theme)).digest('hex').slice(0, 16);
+  return template.replace('<!--HEAD-->', () => '<title>' + escape(label) + '</title><meta name="description" content="' + escape(description) + '"><meta property="og:title" content="' + escape(label) + '"><meta property="og:description" content="' + escape(description) + '"><meta property="og:type" content="' + (article ? 'article' : 'website') + '"><link rel="alternate" type="application/rss+xml" title="RSS" href="/rss.xml">' + robots + canonical + photo + structured + identity + '<meta name="theme-color" content="' + (publicPage ? theme.colors.accent : '#651cde') + '">')
+    .replace('<!--THEME_CLASS-->', publicPage ? ' class="portal-theme"' : '')
+    .replace('<!--THEME_CSS-->', publicPage ? '<link rel="stylesheet" href="/tema.css?v=' + themeVersion + '">' : '')
     .replace('<!--LOADER-->', () => loader)
     .replace('<!--CONTENT-->', () => fallback);
 }

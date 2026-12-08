@@ -78,6 +78,9 @@ test('Portal completo: acceso, edición, medios, identidad, campañas, boletín 
 
     const input = await (await app.request('/api/admin/settings', { headers: auth })).json();
     input.name = 'Revista & Escena';
+    input.theme = { colors: { accent: '#006C55', background: 'red;} broken' }, type: {
+      headline: { font: 'georgia', size: 120, weight: 700 }, body: { font: 'unknown', size: 999, weight: 999 }
+    } };
     input.logo = url;
     input.campaigns = [{ id: 'pub-tv', title: 'Campaña TV', enabled: true, placements: ['popup', 'left', 'below'], targets: ['tv'] }];
     input.articles = [
@@ -90,6 +93,15 @@ test('Portal completo: acceso, edición, medios, identidad, campañas, boletín 
     assert.equal(save.status, 200);
     assert.equal((await app.request('/api/admin/settings', json('PUT', input, auth))).status, 409);
     const published = await (await app.request('/api/settings')).json();
+    assert.equal(published.theme.colors.accent, '#006c55');
+    assert.equal(published.theme.colors.background, '#fcfafd');
+    assert.deepEqual(published.theme.type.headline, { font: 'georgia', size: 120, weight: 700 });
+    assert.deepEqual(published.theme.type.body, { font: 'system', size: 100, weight: 400 });
+    const themeResponse = await app.request('/tema.css');
+    assert.match(themeResponse.headers.get('content-type'), /text\/css/);
+    const css = await themeResponse.text();
+    assert.match(css, /--purple:#006c55/);
+    assert.doesNotMatch(css, /broken/);
     assert.deepEqual(published.articles.map(article => article.id), ['publicada', 'programada']);
     assert.deepEqual(published.campaigns[0].placements, ['popup', 'left', 'below']);
     const events = [

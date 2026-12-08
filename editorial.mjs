@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { defaultTheme, normalizeTheme } from './public/theme.js';
 import { adPlacements, campaignPlacements, demo, published, sections } from './public/content.js';
 
 export const mediaPattern = /^\/media\/([a-f0-9]{64})\.(png|jpg|webp|gif)$/;
@@ -13,7 +14,7 @@ export const initial = {
   revision: 0, name: 'La Escena', description: 'Noticias de espectáculos, televisión, música y tendencias.',
   contact: '', logo: '', socials: { Instagram: '', TikTok: '', YouTube: '', Facebook: '' },
   ad: { enabled: false, placement: 'popup', title: '', description: '', image: '', url: '', button: '', delay: 4, frequency: 'session' },
-  campaigns: [], articles: null, subscribers: [], accounts: []
+  theme: defaultTheme, campaigns: [], articles: null, subscribers: [], accounts: []
 };
 
 function link(value) {
@@ -98,6 +99,7 @@ export function normalize(input, current) {
     name: clean(input.name, 65) || initial.name, description: clean(input.description, 250) || initial.description,
     contact: input.contact ? email(input.contact) : '', logo: image(input.logo),
     socials: Object.fromEntries(Object.keys(initial.socials).map(name => [name, link(input.socials?.[name])])),
+    theme: normalizeTheme(input.theme ?? current.theme),
     ad: nextAd, campaigns: nextCampaigns, articles: notes || null
   };
 }
