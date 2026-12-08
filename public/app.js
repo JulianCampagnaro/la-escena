@@ -83,6 +83,7 @@ function openModal(content, className, label) {
   if (!modal.open) modal.showModal();
 }
 modal.addEventListener('click', event => { if (event.target === modal) modal.close(); });
+modal.addEventListener('close', () => { if (!modal.open) modal.querySelector('video')?.pause(); });
 function search() {
   openModal('<h2>Buscar en La Escena</h2><input id="query" type="search" placeholder="Escribí un título o tema" aria-label="Buscar notas"><div id="results" aria-live="polite"></div>', 'search-dialog', 'Buscar notas');
   const input = document.querySelector('#query');
@@ -94,9 +95,23 @@ function search() {
     document.querySelector('#results').innerHTML = matches.length ? matches.map(a => '<a href="/nota/' + a.id + '">' + esc(a.title) + '</a>').join('') : term ? '<p>No encontramos notas para esa búsqueda.</p>' : '';
   };
 }
-const adMarkup = ad => (ad.image ? '<img class="ad-image" src="' + esc(ad.image) + '" alt="">' : '') + '<div class="ad-copy"><p class="eyebrow"><span></span> PUBLICIDAD</p><h2>' + esc(ad.title) + '</h2><p>' + esc(ad.description) + '</p>' + (ad.url ? '<a class="button" target="_blank" rel="noopener noreferrer sponsored" href="' + esc(ad.url) + '">' + esc(ad.button || 'Más información') + ' ' + icon('arrow') + '</a>' : '') + '</div>';
+const videoAsset = url => /\.(mp4|webm)$/i.test(url || '');
+const imageAccept = 'image/png,image/jpeg,image/webp,image/gif';
+const adAccept = imageAccept + ',video/mp4,video/webm';
+const adAssetHint = 'Imagen: PNG, JPG, WebP o GIF hasta 2 MB. Video: MP4 o WebM hasta 2,5 MB.';
+
+function adVideo(ad, compact = false) {
+  const playback = matchMedia('(prefers-reduced-motion: reduce)').matches
+    ? 'controls preload="metadata"' : 'autoplay loop' + (compact ? '' : ' controls');
+  return '<video class="ad-video" src="' + esc(ad.image) + '" aria-label="' + esc(ad.title) +
+    '" muted playsinline ' + playback + '></video>';
+}
+const adMarkup = ad => (videoAsset(ad.image) ? adVideo(ad) : ad.image ? '<img class="ad-image" src="' + esc(ad.image) + '" alt="">' : '') + '<div class="ad-copy"><p class="eyebrow"><span></span> PUBLICIDAD</p><h2>' + esc(ad.title) + '</h2><p>' + esc(ad.description) + '</p>' + (ad.url ? '<a class="button" target="_blank" rel="noopener noreferrer sponsored" href="' + esc(ad.url) + '">' + esc(ad.button || 'Más información') + ' ' + icon('arrow') + '</a>' : '') + '</div>';
 function bannerCreative(ad) {
   if (!ad.image) return adMarkup(ad);
+  if (videoAsset(ad.image)) return '<div class="compact-ad-video">' + adVideo(ad, true) +
+    (ad.url ? '<a class="pill" href="' + esc(ad.url) + '" target="_blank" rel="noopener noreferrer sponsored">' +
+      esc(ad.button || 'Ver anuncio') + '</a>' : '') + '</div>';
   const photo = '<img src="' + esc(ad.image) + '" alt="' + esc(ad.title) + '">';
   return ad.url ? '<a href="' + esc(ad.url) + '" target="_blank" rel="noopener noreferrer sponsored">' + photo + '</a>' : photo;
 }
@@ -125,6 +140,9 @@ function stickyAd(ad, preview = false) {
   const content = bar.querySelector('.sticky-content');
   toggle.onclick = () => {
     content.hidden = !content.hidden;
+    const video = content.querySelector('video');
+    if (content.hidden) video?.pause();
+    else if (video?.autoplay) video.play().catch(() => {});
     toggle.setAttribute('aria-expanded', String(!content.hidden));
     toggle.textContent = content.hidden ? '⌃ Mostrar publicidad' : '⌄ Plegar publicidad';
   };
@@ -213,10 +231,19 @@ function connectHeader() {
 }
 const inputField = (label, name, value, options = '') => '<label>' + label + '<input name="' + name + '" value="' + esc(value) + '" ' + options + '></label>';
 const area = (label, name, value, max) => '<label>' + label + '<textarea name="' + name + '" maxlength="' + max + '">' + esc(value) + '</textarea></label>';
-function upload(label, name, value) {
-  return '<div class="upload"><label>' + label + '<input type="file" accept="image/png,image/jpeg,image/webp,image/gif"></label><input type="hidden" name="' + name + '" value="' + esc(value) + '"><button type="button" class="subtle" data-library>Elegir de la biblioteca</button><span class="upload-status notice" role="status"></span><div class="upload-preview" ' + (value ? '' : 'hidden') + '><img ' + (value ? 'src="' + esc(value) + '"' : '') + ' alt="Vista previa"><button type="button" class="subtle" data-remove>Quitar imagen</button></div></div>';
+function assetPreview(url) {
+  if (!url) return '';
+  return videoAsset(url) ? '<video src="' + esc(url) + '" muted playsinline preload="metadata"></video>' :
+    '<img src="' + esc(url) + '" alt="Vista previa" loading="lazy">';
 }
-function readImage(file) {
+function upload(label, name, value, allowVideo = false) {
+  return '<div class="upload" data-video="' + allowVideo + '"><label>' + label + '<input type="file" accept="' +
+    (allowVideo ? adAccept : imageAccept) + '"></label><input type="hidden" name="' + name + '" value="' + esc(value) +
+    '"><button type="button" class="subtle" data-library>Elegir de la biblioteca</button><span class="upload-status notice" role="status"></span>' +
+    '<div class="upload-preview" ' + (value ? '' : 'hidden') + '><span class="upload-sample">' + assetPreview(value) +
+    '</span><button type="button" class="subtle" data-remove>Quitar archivo</button></div></div>';
+}
+function readAsset(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(reader.result);
@@ -224,21 +251,23 @@ function readImage(file) {
     reader.readAsDataURL(file);
   });
 }
-async function uploadImage(file) {
-  if (file.size > 2_000_000 || !['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(file.type)) {
-    throw new Error('Usá PNG, JPG, WebP o GIF de hasta 2 MB.');
+async function uploadAsset(file, allowVideo = false) {
+  const video = allowVideo && ['video/mp4', 'video/webm'].includes(file.type);
+  if (file.size > (video ? 2_500_000 : 2_000_000) || !(video || imageAccept.split(',').includes(file.type))) {
+    throw new Error(allowVideo ? adAssetHint : 'Usá PNG, JPG, WebP o GIF de hasta 2 MB.');
   }
-  return request('/api/admin/media', 'POST', { image: await readImage(file) });
+  return request('/api/admin/media', 'POST', { [video ? 'video' : 'image']: await readAsset(file) });
 }
-async function library(choose) {
-  openModal('<h2>Biblioteca de imágenes</h2><p role="status">Cargando…</p><div class="media-grid"></div>', 'search-dialog library', 'Biblioteca de imágenes');
+async function library(choose, allowVideo) {
+  openModal('<h2>Biblioteca de medios</h2><p role="status">Cargando…</p><div class="media-grid"></div>', 'search-dialog library', 'Biblioteca de medios');
   const grid = modal.querySelector('.media-grid');
   const status = modal.querySelector('[role=status]');
   try {
-    const files = await request('/api/admin/media');
+    const files = (await request('/api/admin/media')).filter(url => allowVideo || !videoAsset(url));
     if (!grid.isConnected) return;
-    status.textContent = files.length ? '' : 'Todavía no hay imágenes cargadas.';
-    grid.innerHTML = files.map((url, index) => '<button type="button" data-file="' + esc(url) + '" aria-label="Elegir imagen ' + (index + 1) + '"><img loading="lazy" src="' + esc(url) + '" alt=""></button>').join('');
+    status.textContent = files.length ? '' : 'Todavía no hay archivos disponibles para este campo.';
+    grid.innerHTML = files.map((url, index) => '<button type="button" data-file="' + esc(url) + '" aria-label="Elegir ' +
+      (videoAsset(url) ? 'video ' : 'imagen ') + (index + 1) + '">' + assetPreview(url) + '</button>').join('');
     grid.onclick = event => {
       const item = event.target.closest('[data-file]');
       if (item) { choose(item.dataset.file); modal.close(); }
@@ -250,15 +279,15 @@ function bindUploads(container) {
     const input = upload.querySelector('[type=file]');
     const hidden = upload.querySelector('[type=hidden]');
     const preview = upload.querySelector('.upload-preview');
-    const picture = preview.querySelector('img');
+    const picture = preview.querySelector('.upload-sample');
+    const allowVideo = upload.dataset.video === 'true';
     const status = upload.querySelector('[role=status]');
     const libraryButton = upload.querySelector('[data-library]');
     const remove = upload.querySelector('[data-remove]');
     function select(url) {
       if (hidden.value !== url) hidden.dispatchEvent(new Event('editor-change', { bubbles: true }));
       hidden.value = url;
-      if (url) picture.src = url;
-      else picture.removeAttribute('src');
+      picture.innerHTML = assetPreview(url);
       preview.hidden = !url;
     }
     input.onchange = async () => {
@@ -268,13 +297,13 @@ function bindUploads(container) {
       input.disabled = libraryButton.disabled = remove.disabled = true;
       status.textContent = 'Subiendo…';
       try {
-        const result = await uploadImage(file);
+        const result = await uploadAsset(file, allowVideo);
         select(result.url);
         status.textContent = '';
       } catch (error) { status.textContent = error.message; }
       finally { delete upload.dataset.pending; input.value = ''; input.disabled = libraryButton.disabled = remove.disabled = false; }
     };
-    libraryButton.onclick = () => library(select);
+    libraryButton.onclick = () => library(select, allowVideo);
     remove.onclick = () => { select(''); status.textContent = ''; };
   });
 }
@@ -386,10 +415,10 @@ function campaignEditor(ad) {
     '<fieldset class="campaign-targets"><legend>Ubicaciones del anuncio</legend>' +
     campaignPlacements.map(key => '<label class="check"><input type="checkbox" data-placement="' + key + '" ' + (formats.includes(key) ? 'checked' : '') + '> ' + campaignFormats[key] + '</label>').join('') + '</fieldset>' +
     '<div class="creative-guide" aria-live="polite">' + campaignGuide(formats) + '</div>' +
-    '<fieldset class="campaign-targets"><legend>Dónde mostrarla</legend>' +
+    '<fieldset class="campaign-targets"><legend>En qué páginas aparece</legend><label class="check"><input type="checkbox" data-all-targets ' + (Object.keys(campaignTargets).every(key => ad.targets?.includes(key)) ? 'checked' : '') + '> Seleccionar portada y todas las secciones</label>' +
     Object.entries(campaignTargets).map(([key, name]) => '<label class="check"><input type="checkbox" data-target="' + key + '" ' + (ad.targets?.includes(key) ? 'checked' : '') + '> ' + name + '</label>').join('') +
     '</fieldset>' + inputField('Título del anuncio', 'campaign-title', ad.title || '', 'maxlength="100"') +
-    area('Descripción', 'campaign-description', ad.description || '', 500) + upload('Imagen de la campaña', 'campaign-image', ad.image || '') +
+    area('Descripción', 'campaign-description', ad.description || '', 500) + upload('Imagen o video de la campaña', 'campaign-image', ad.image || '', true) +
     inputField('Enlace del anuncio', 'campaign-url', ad.url || '', 'type="url" placeholder="https://"') +
     inputField('Texto del botón', 'campaign-button', ad.button || '', 'maxlength="50"') +
     '<p class="creative-guide">La demora y la frecuencia se aplican al popup y a la barra plegable. Los anuncios laterales y los de abajo son visibles al cargar.</p><div class="fields">' + inputField('Demora (segundos)', 'campaign-delay', ad.delay ?? 0, 'type="number" min="0" max="60"') +
@@ -398,7 +427,7 @@ function campaignEditor(ad) {
 }
 function campaignGuide(formats) {
   return formats.map(key => '<p><strong>' + campaignFormats[key] + '</strong> · ' + creativeGuide[key] + '</p>').join('') +
-    (formats.length ? '<p>PNG, JPG, WebP o GIF de hasta 2 MB.</p>' : '');
+    (formats.length ? '<p>' + adAssetHint + '</p>' : '');
 }
 function campaignPreviews(formats) {
   return formats.map(key => '<button type="button" class="pill" data-campaign-preview="' + key + '">Ver ' + campaignFormats[key].toLowerCase() + '</button>').join('');
@@ -492,20 +521,23 @@ function identityPanel() {
 
 function advertisingPanel() {
   const ad = settings.ad;
-  return workspacePanel('publicidad', `<section class="panel">
-    <div class="workspace-section-heading"><div><h2>Campañas por sección</h2><p>Elegí las ubicaciones de cada campaña. Los popups se muestran en el orden de esta lista.</p></div>
+  return workspacePanel('publicidad', `<div class="ad-explainer">
+    <div><strong>Campañas por ubicación</strong><p>Usalas para colocar banners, laterales o popups. Elegí en qué páginas aparecen y marcá todas si querés cubrir portada y secciones.</p></div>
+    <div><strong>Un anuncio general, si lo necesitás</strong><p>Usalo para un primer popup en todo el portal o un banner en portada. Si activás el popup general, aparece antes de los popups de campaña.</p></div>
+  </div><section class="panel">
+    <div class="workspace-section-heading"><div><h2>Campañas por ubicación</h2><p>Los popups de campaña se muestran en el orden de esta lista.</p></div>
       <button type="button" class="button" id="add-campaign">＋ Nueva campaña</button>
     </div>
     <div id="campaign-list">${settings.campaigns.map(campaignEditor).join('')}</div><p class="workspace-empty" id="campaign-empty">Todavía no hay campañas.</p>
   </section>
   <details class="panel workspace-disclosure">
-    <summary>Publicidad general</summary>
-    <div class="workspace-general">
+    <summary>Anuncio general <span class="ad-state">${ad.enabled ? 'Activo' : 'Opcional'}</span></summary>
+    <div class="workspace-general"><p class="creative-guide">${adAssetHint}</p>
       <label class="check"><input type="checkbox" name="enabled" ${ad.enabled ? 'checked' : ''}> Mostrar publicidad en el portal</label>
       <label>Ubicación<select name="ad-placement">${options({ popup: 'Popup', banner: 'Banner de portada', both: 'Popup y banner' }, ad.placement || 'popup')}</select></label>
       ${inputField('Título', 'ad-title', ad.title, 'maxlength="100"')}
       ${area('Descripción', 'ad-description', ad.description, 500)}
-      ${upload('Imagen del anuncio', 'ad-image', ad.image)}
+      ${upload('Imagen o video del anuncio', 'ad-image', ad.image, true)}
       ${inputField('Enlace del anuncio', 'ad-url', ad.url, 'type="url" placeholder="https://"')}
       ${inputField('Texto del botón', 'ad-button', ad.button, 'maxlength="50"')}
       <div class="fields">${inputField('Demora (segundos)', 'ad-delay', ad.delay, 'type="number" min="0" max="60"')}
@@ -554,7 +586,9 @@ function buildWorkspace(views, actor) {
           <div class="save-row workspace-save" hidden><div><strong id="workspace-save-state">Cambios guardados</strong><p class="notice" role="status"></p></div>
           <button class="button">Guardar cambios ${icon('arrow')}</button></div>
         </form>
-        ${workspacePanel('medios', '<section class="panel"><div class="workspace-section-heading"><h2>Biblioteca de imágenes</h2><label class="workspace-media-upload">Subir imagen<input id="media-upload" type="file" accept="image/png,image/jpeg,image/webp,image/gif"></label></div><p class="notice" id="media-status" role="status"></p><div id="workspace-media" class="media-grid"></div></section>')}
+        ${workspacePanel('medios', '<section class="panel"><div class="workspace-section-heading"><h2>Biblioteca de medios</h2><label class="workspace-media-upload">' +
+          (isManager ? 'Subir imagen o video' : 'Subir imagen') + '<input id="media-upload" type="file" accept="' +
+          (isManager ? adAccept : imageAccept) + '"></label></div><p class="notice" id="media-status" role="status"></p><div id="workspace-media" class="media-grid"></div></section>')}
         ${isManager ? workspacePanel('usuarios', '<section class="panel" id="accounts"><details class="editor"><summary>＋ Nueva cuenta</summary>' + accountForm() + '</details><div class="account-list"></div><p class="notice account-notice" role="status"></p></section>') +
           workspacePanel('boletin', '<section class="panel workspace-subscribers"><div><h2>Suscripciones</h2><strong>' + settings.subscriberCount + '</strong></div><a class="button" href="/api/admin/subscribers.csv">Descargar CSV ' + icon('arrow') + '</a></section>') : ''}
         <p class="workspace-feedback notice" role="status"></p>
@@ -657,9 +691,9 @@ function admin() {
     try {
       const urls = await request('/api/admin/media');
       if (attempt !== loadMediaRequest) return;
-      mediaGrid.innerHTML = urls.map((url, i) => '<a href="' + esc(url) + '" target="_blank" rel="noopener" aria-label="Abrir imagen ' + (i + 1) + '"><img src="' +
-        esc(url) + '" alt="" loading="lazy"></a>').join('');
-      mediaStatus.textContent = urls.length ? '' : 'Todavía no hay imágenes cargadas.';
+      mediaGrid.innerHTML = urls.map((url, i) => '<a href="' + esc(url) + '" target="_blank" rel="noopener" aria-label="Abrir ' +
+        (videoAsset(url) ? 'video ' : 'imagen ') + (i + 1) + '">' + assetPreview(url) + '</a>').join('');
+      mediaStatus.textContent = urls.length ? '' : 'Todavía no hay archivos cargados.';
     } catch (error) {
       if (attempt === loadMediaRequest) mediaStatus.textContent = error.message;
     }
@@ -668,8 +702,8 @@ function admin() {
     const file = mediaInput.files[0];
     if (!file) return;
     mediaInput.disabled = true;
-    mediaStatus.textContent = 'Subiendo imagen…';
-    try { await uploadImage(file); await refreshMedia(); }
+    mediaStatus.textContent = 'Subiendo archivo…';
+    try { await uploadAsset(file, isManager); await refreshMedia(); }
     catch (error) { mediaStatus.textContent = error.message; }
     finally { mediaInput.disabled = false; mediaInput.value = ''; }
   };
@@ -699,6 +733,11 @@ function admin() {
     };
     campaigns.addEventListener('input', event => {
       const editor = event.target.closest('.campaign');
+      if (event.target.matches('[data-all-targets]')) {
+        for (const checkbox of editor.querySelectorAll('[data-target]')) checkbox.checked = event.target.checked;
+      } else if (event.target.matches('[data-target]')) {
+        editor.querySelector('[data-all-targets]').checked = [...editor.querySelectorAll('[data-target]')].every(checkbox => checkbox.checked);
+      }
       if (event.target.matches('[data-placement]')) {
         const { placements } = readCampaign(editor);
         editor.querySelector('.creative-guide').innerHTML = campaignGuide(placements);
@@ -722,6 +761,9 @@ function admin() {
       if (format === 'sticky') stickyAd(draft, true);
       else if (format === 'popup') openModal(adMarkup(draft), 'ad-dialog campaign-popup', 'Vista previa de la publicidad');
       else openModal('<div class="sponsored-card">' + (format === 'top' ? bannerCreative(draft) : adMarkup(draft)) + '</div>', 'ad-dialog sponsored-preview sponsored-preview-' + format, 'Vista previa de la publicidad');
+    });
+    form.elements.enabled.addEventListener('input', () => {
+      workspace.querySelector('.ad-state').textContent = form.elements.enabled.checked ? 'Activo' : 'Opcional';
     });
     root.querySelector('#preview-ad').onclick = () => {
       const draft = readAd();

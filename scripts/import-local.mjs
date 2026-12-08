@@ -1,6 +1,6 @@
 import { readFile, readdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { initial, mediaPattern, persistInlineMedia } from '../editorial.mjs';
+import { initial, mediaPattern, persistInlineMedia, videoPattern } from '../editorial.mjs';
 import { blobMedia, mediaTypes } from '../media.mjs';
 import { openPostgres } from '../postgres.mjs';
 
@@ -19,10 +19,11 @@ try {
   const current = await database.get();
   if (current.revision || current.subscribers.length) throw new Error('La base ya contiene datos. La importación se hace sobre una base vacía.');
   for (const name of files) {
-    if (!mediaPattern.test('/media/' + name)) continue;
+    const video = videoPattern.test('/media/' + name);
+    if (!video && !mediaPattern.test('/media/' + name)) continue;
     const bytes = await readFile(join(directory, 'media', name));
     const mime = mediaTypes[name.split('.').at(-1)];
-    const imported = await media.save('data:' + mime + ';base64,' + bytes.toString('base64'));
+    const imported = await media.save('data:' + mime + ';base64,' + bytes.toString('base64'), video);
     if (imported !== '/media/' + name) throw new Error('El contenido del archivo no corresponde con su nombre: ' + name);
   }
   const imported = await persistInlineMedia(snapshot, media.save);

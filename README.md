@@ -54,7 +54,7 @@ En **Panel editorial → Identidad y redes**, guardá el **Logo del portal** y e
 
 ## Configurar publicidad por sección
 
-En `/admin`, abrí **Campañas por sección → Nueva campaña**. Marcá una o más ubicaciones y elegí las páginas de destino. Marcar una sección incluye sus notas. Cargá la pieza, previsualizá cada ubicación, activá la campaña y guardá.
+En `/admin`, abrí **Publicidad → Campañas por ubicación → Nueva campaña**. Marcá una o más ubicaciones y elegí las páginas de destino. Podés seleccionar portada y todas las secciones de una vez. Marcar una sección incluye sus notas. Cargá la pieza, previsualizá cada ubicación, activá la campaña y guardá.
 
 - **Popup de entrada.** Se recomienda una pieza vertical de **600 × 900 px**. Si el popup general está activo y corresponde mostrarlo, va primero. Después aparecen los popups de campaña en el orden del panel, de a uno, al cerrar el anterior. Usá **Subir en la lista** para cambiar el orden.
 - **Banner superior.** Imagen de **970 × 90 px** recomendada. Aparece encima de las noticias de la portada, sección o nota seleccionada.
@@ -62,7 +62,7 @@ En `/admin`, abrí **Campañas por sección → Nueva campaña**. Marcá una o m
 - **Debajo del contenido.** Se recomienda una pieza horizontal de **970 × 250 px**. Pueden aparecer varias campañas.
 - **Barra inferior fija y plegable.** Se recomienda **728 × 90 px**, o **640 × 160 px** para una pieza móvil. Permanece en pantalla durante el desplazamiento. Si el lector la cierra, esa campaña queda oculta durante la sesión. Se muestra la primera campaña elegible para la barra.
 
-Podés cargar PNG, JPG, WebP o GIF de hasta 2 MB. La demora y la frecuencia aplican a los popups y a la barra plegable. Los espacios de la página muestran los anuncios al cargar.
+Podés cargar PNG, JPG, WebP o GIF de hasta 2 MB, o MP4 y WebM de hasta 2,5 MB. Los videos publicitarios se reproducen silenciados y en bucle. Con movimiento reducido, se muestran controles para iniciarlos manualmente. La demora y la frecuencia aplican a los popups y a la barra plegable. Los espacios de la página muestran los anuncios al cargar.
 
 ## Subir a GitHub
 

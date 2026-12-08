@@ -1,7 +1,7 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { demo } from './public/content.js';
-import { email, mediaPattern, normalize, persistInlineMedia, publicSettings } from './editorial.mjs';
+import { email, mediaPattern, normalize, persistInlineMedia, publicSettings, videoPattern } from './editorial.mjs';
 import { html, pageInfo, rss, sitemap } from './seo.mjs';
 import { runtime } from './runtime.mjs';
 import { mediaTypes } from './media.mjs';
@@ -31,7 +31,7 @@ function send(res, status, body, type = json, headers = {}) {
     'X-Frame-Options': 'DENY',
     'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
     ...(process.env.VERCEL === '1' ? { 'Strict-Transport-Security': 'max-age=31536000' } : {}),
-    'Content-Security-Policy': "default-src 'self'; script-src 'self' 'sha256-" + bootHash + "'; style-src 'self'; img-src 'self' data: https://*.public.blob.vercel-storage.com; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    'Content-Security-Policy': "default-src 'self'; script-src 'self' 'sha256-" + bootHash + "'; style-src 'self'; img-src 'self' data: https://*.public.blob.vercel-storage.com; media-src 'self' https://*.public.blob.vercel-storage.com; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
     ...headers
   });
   res.end(type === json ? JSON.stringify(body) : body);
@@ -232,11 +232,16 @@ export async function handleRequest(req, res, requestPath = new URL(req.url, 'ht
       return send(res, 200, panelSettings(next, actor));
     }
     if (path === '/api/admin/media' && method === 'POST') {
-      return send(res, 201, { url: await media.save((await payload(req))?.image) });
+      const input = await payload(req);
+      if (input?.video !== undefined) {
+        if (actor.role !== 'admin') throw new ResponseError(403, 'La carga de videos publicitarios requiere un administrador.');
+        return send(res, 201, { url: await media.save(input.video, true) });
+      }
+      return send(res, 201, { url: await media.save(input?.image) });
     }
     if (path === '/api/admin/media' && method === 'GET') {
       const files = await media.list();
-      return send(res, 200, files.map(file => '/media/' + file).filter(file => mediaPattern.test(file)).sort());
+      return send(res, 200, files.map(file => '/media/' + file).filter(file => mediaPattern.test(file) || actor.role === 'admin' && videoPattern.test(file)).sort());
     }
     if (path === '/api/admin/subscribers.csv' && method === 'GET') {
       return send(res, 200, newsletterCsv(await store.get()), 'text/csv; charset=utf-8', { 'Content-Disposition': 'attachment; filename="suscriptores.csv"' });
@@ -249,13 +254,28 @@ export async function handleRequest(req, res, requestPath = new URL(req.url, 'ht
         const { image, fallback } = await siteIcon(logo, path === '/apple-touch-icon.png' ? 180 : 32, media);
         return send(res, 200, image, mime.png, { 'Cache-Control': fallback ? 'no-store' : 'public, max-age=300' });
       }
-      const match = path.match(mediaPattern);
+      const video = path.match(videoPattern);
+      const match = video || path.match(mediaPattern);
       if (match) {
         const file = await media.read(match[1] + '.' + match[2]);
         if (!file) throw new ResponseError(404, 'Archivo no encontrado.');
         const headers = { 'Cache-Control': 'public, max-age=31536000, immutable' };
         if (file.redirect) return send(res, 302, '', 'text/plain; charset=utf-8', { ...headers, Location: file.redirect });
-        return send(res, 200, method === 'HEAD' ? '' : file.body, mime[match[2]], headers);
+        if (video && method === 'GET' && req.headers.range) {
+          const range = req.headers.range.match(/^bytes=(\d*)-(\d*)$/);
+          const size = file.body.length;
+          const start = range?.[1] ? Number(range[1]) : Math.max(0, size - Number(range?.[2]));
+          const end = range?.[1] && range[2] ? Math.min(Number(range[2]), size - 1) : size - 1;
+          if (!range || !Number.isSafeInteger(start) || start > end) {
+            return send(res, 416, '', mime[match[2]], { 'Content-Range': 'bytes */' + size });
+          }
+          return send(res, 206, file.body.subarray(start, end + 1), mime[match[2]], {
+            ...headers, 'Accept-Ranges': 'bytes', 'Content-Range': 'bytes ' + start + '-' + end + '/' + size
+          });
+        }
+        return send(res, 200, method === 'HEAD' ? '' : file.body, mime[match[2]], video ? {
+          ...headers, 'Accept-Ranges': 'bytes', 'Content-Length': file.body.length
+        } : headers);
       }
       if (publicFiles.test(path)) {
         const body = await readFile(new URL('public' + path, import.meta.url));

@@ -4,6 +4,8 @@ import { join } from 'node:path';
 import { adPlacements, campaignPlacements, demo, published, sections } from './public/content.js';
 
 export const mediaPattern = /^\/media\/([a-f0-9]{64})\.(png|jpg|webp|gif)$/;
+export const videoPattern = /^\/media\/([a-f0-9]{64})\.(mp4|webm)$/;
+const videoDataPattern = /^data:video\/(mp4|webm);base64,([A-Za-z0-9+/]+={0,2})$/;
 const samplePattern = /^\/img\/(portada|tv|pareja|musica)\.webp$/;
 const dataPattern = /^data:image\/(png|jpeg|webp|gif);base64,([A-Za-z0-9+/]+={0,2})$/;
 const clean = (value, max) => typeof value === 'string' ? value.trim().slice(0, max) : '';
@@ -36,7 +38,7 @@ function normalizeAd(ad, previous, placements) {
   if (ad.enabled && !clean(ad.title, 100)) throw new Error('Agregá un título para activar la publicidad.');
   const nextAd = {
     enabled: !!ad.enabled, placement: ['banner', 'both', ...campaignPlacements].includes(ad.placement) ? ad.placement : 'popup',
-    title: clean(ad.title, 100), description: clean(ad.description, 500), image: image(ad.image),
+    title: clean(ad.title, 100), description: clean(ad.description, 500), image: videoPattern.test(ad.image) ? ad.image : image(ad.image),
     url: link(ad.url), button: clean(ad.button, 50), delay: Math.max(0, Math.min(60, Number(ad.delay) || 0)),
     frequency: ['session', 'day', 'always'].includes(ad.frequency) ? ad.frequency : 'session'
   };
@@ -141,6 +143,20 @@ export function decodeMedia(data) {
   };
   if (!valid[format] || bytes.length > 2_000_000) throw new Error('El contenido de la imagen no coincide con un formato admitido.');
   return { bytes, filename: createHash('sha256').update(bytes).digest('hex') + '.' + (format === 'jpeg' ? 'jpg' : format) };
+}
+
+export function decodeVideo(data) {
+  const [, format, encoded] = typeof data === 'string' ? (data.match(videoDataPattern) || []) : [];
+  if (!encoded || encoded.length > 3_333_336) throw new Error('Usá MP4 o WebM de hasta 2,5 MB.');
+  const bytes = Buffer.from(encoded, 'base64');
+  const mp4 = bytes.length >= 24 && bytes.toString('ascii', 4, 8) === 'ftyp' &&
+    bytes.readUInt32BE(0) >= 16 && bytes.readUInt32BE(0) <= bytes.length;
+  const webm = bytes.subarray(0, 4).equals(Buffer.from('1a45dfa3', 'hex')) &&
+    bytes.subarray(0, 128).includes(Buffer.from('4282847765626d', 'hex'));
+  if (bytes.length > 2_500_000 || !(format === 'mp4' ? mp4 : webm)) {
+    throw new Error('El archivo no corresponde a un video MP4 o WebM válido.');
+  }
+  return { bytes, filename: createHash('sha256').update(bytes).digest('hex') + '.' + format };
 }
 
 export async function persistInlineMedia(config, save) {
