@@ -224,6 +224,12 @@ function readImage(file) {
     reader.readAsDataURL(file);
   });
 }
+async function uploadImage(file) {
+  if (file.size > 2_000_000 || !['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(file.type)) {
+    throw new Error('Usá PNG, JPG, WebP o GIF de hasta 2 MB.');
+  }
+  return request('/api/admin/media', 'POST', { image: await readImage(file) });
+}
 async function library(choose) {
   openModal('<h2>Biblioteca de imágenes</h2><p role="status">Cargando…</p><div class="media-grid"></div>', 'search-dialog library', 'Biblioteca de imágenes');
   const grid = modal.querySelector('.media-grid');
@@ -249,6 +255,7 @@ function bindUploads(container) {
     const libraryButton = upload.querySelector('[data-library]');
     const remove = upload.querySelector('[data-remove]');
     function select(url) {
+      if (hidden.value !== url) hidden.dispatchEvent(new Event('editor-change', { bubbles: true }));
       hidden.value = url;
       if (url) picture.src = url;
       else picture.removeAttribute('src');
@@ -261,8 +268,7 @@ function bindUploads(container) {
       input.disabled = libraryButton.disabled = remove.disabled = true;
       status.textContent = 'Subiendo…';
       try {
-        if (file.size > 2_000_000 || !['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(file.type)) throw new Error('Usá PNG, JPG, WebP o GIF de hasta 2 MB.');
-        const result = await request('/api/admin/media', 'POST', { image: await readImage(file) });
+        const result = await uploadImage(file);
         select(result.url);
         status.textContent = '';
       } catch (error) { status.textContent = error.message; }
@@ -440,16 +446,240 @@ async function manageAccounts(panel) {
     finally { submit.disabled = false; form.elements.password.value = ''; }
   };
 }
+const workspaceViews = {
+  inicio: ['Resumen', 'Accedé a las tareas del equipo editorial.', '⌂'],
+  notas: ['Notas', 'Editá tus notas y encontrá rápidamente tus borradores y publicaciones.', '▤'],
+  medios: ['Medios', 'Subí imágenes y reutilizalas en notas, logos o anuncios.', '▧'],
+  publicidad: ['Publicidad', 'Gestioná campañas, popups y banners por sección.', '◇'],
+  identidad: ['Identidad y redes', 'Editá el nombre, el logo y los enlaces de tu medio.', '✦'],
+  usuarios: ['Usuarios y roles', 'Creá cuentas y administrá los permisos del equipo.', '◎'],
+  boletin: ['Boletín', 'Consultá y descargá los suscriptores.', '✉︎']
+};
+const editableViews = ['notas', 'publicidad', 'identidad'];
+
+function workspacePanel(key, content) {
+  return '<section class="workspace-view" id="' + key + '" data-view="' + key + '" hidden>' + content + '</section>';
+}
+
+function workspaceSummary(views) {
+  const counts = {
+    notas: articles.length,
+    publicidad: (settings.campaigns || []).filter(campaign => campaign.enabled).length + Number(!!settings.ad?.enabled),
+    boletin: settings.subscriberCount
+  };
+  const subtitles = { notas: 'notas en el panel', publicidad: 'anuncios activos', boletin: 'suscripciones' };
+  return workspacePanel('inicio', '<div class="workspace-cards">' + views.filter(key => key !== 'inicio').map(key => {
+    const [title, description, glyph] = workspaceViews[key];
+    return '<a class="workspace-card" href="#' + key + '" data-workspace-link="' + key + '"><span class="workspace-glyph" aria-hidden="true">' + glyph +
+      '</span><strong>' + title + '</strong><span>' + description + '</span>' +
+      (key in counts ? '<span class="workspace-metric"><b data-metric="' + key + '">' + counts[key] + '</b> ' + subtitles[key] + '</span>' : '') +
+      '<span class="workspace-arrow">' + icon('arrow') + '</span></a>';
+  }).join('') + '</div>');
+}
+
+function identityPanel() {
+  return workspacePanel('identidad', `<div class="workspace-columns">
+    <section class="panel"><h2>Marca del portal</h2>
+      ${inputField('Nombre del medio', 'site-name', settings.name, 'required maxlength="65"')}
+      ${area('Descripción del medio', 'site-description', settings.description, 250)}
+      ${upload('Logo del portal', 'logo', settings.logo)}
+    </section>
+    <section class="panel"><h2>Contacto y redes</h2>
+      ${inputField('Correo de contacto', 'site-contact', settings.contact, 'type="email" maxlength="254"')}
+      ${Object.entries(settings.socials).map(([name, value]) => inputField(name, 'social-' + name, value, 'type="url" placeholder="https://"')).join('')}
+    </section></div>`);
+}
+
+function advertisingPanel() {
+  const ad = settings.ad;
+  return workspacePanel('publicidad', `<section class="panel">
+    <div class="workspace-section-heading"><div><h2>Campañas por sección</h2><p>Elegí las ubicaciones de cada campaña. Los popups se muestran en el orden de esta lista.</p></div>
+      <button type="button" class="button" id="add-campaign">＋ Nueva campaña</button>
+    </div>
+    <div id="campaign-list">${settings.campaigns.map(campaignEditor).join('')}</div><p class="workspace-empty" id="campaign-empty">Todavía no hay campañas.</p>
+  </section>
+  <details class="panel workspace-disclosure">
+    <summary>Publicidad general</summary>
+    <div class="workspace-general">
+      <label class="check"><input type="checkbox" name="enabled" ${ad.enabled ? 'checked' : ''}> Mostrar publicidad en el portal</label>
+      <label>Ubicación<select name="ad-placement">${options({ popup: 'Popup', banner: 'Banner de portada', both: 'Popup y banner' }, ad.placement || 'popup')}</select></label>
+      ${inputField('Título', 'ad-title', ad.title, 'maxlength="100"')}
+      ${area('Descripción', 'ad-description', ad.description, 500)}
+      ${upload('Imagen del anuncio', 'ad-image', ad.image)}
+      ${inputField('Enlace del anuncio', 'ad-url', ad.url, 'type="url" placeholder="https://"')}
+      ${inputField('Texto del botón', 'ad-button', ad.button, 'maxlength="50"')}
+      <div class="fields">${inputField('Demora (segundos)', 'ad-delay', ad.delay, 'type="number" min="0" max="60"')}
+        <label>Frecuencia<select name="ad-frequency">${options({ session: 'Una vez por sesión', day: 'Una vez por día', always: 'En cada página' }, ad.frequency)}</select></label>
+      </div>
+      <button type="button" class="pill" id="preview-ad">Previsualizar popup</button>
+    </div>
+  </details>`);
+}
+
+function notesPanel(authorOnly) {
+  const filters = authorOnly ? '' : '<label class="workspace-filter"><span>Estado</span><select id="note-status">' + options({ '': 'Todos los estados', ...states }, '') + '</select></label>';
+  return workspacePanel('notas', `<section class="panel">
+    <div class="workspace-section-heading"><div><h2>${authorOnly ? 'Mis borradores' : 'Listado de notas'}</h2>
+    <p>${authorOnly ? 'Un editor o administrador puede publicar tus borradores.' : 'La primera nota publicada se destaca en la portada.'}</p></div>
+    <button type="button" class="button" id="add-note">＋ Nueva nota</button></div>
+    <div class="workspace-filters">
+      <label class="workspace-filter"><span>Buscar por título</span><input type="search" id="note-search" placeholder="Buscar por título…"></label>
+      ${filters}
+    </div>
+    <div id="note-list">${articles.map(articleEditor).join('')}</div>
+    <p class="workspace-empty" id="notes-empty" hidden></p>
+  </section>`);
+}
+
+function buildWorkspace(views, actor) {
+  const isManager = actor.role === 'admin';
+  return `<main class="workspace">
+    <header class="workspace-header"><div class="workspace-header-inner">
+      ${brand()}<span class="workspace-header-label">Panel editorial</span>
+      <div class="workspace-header-actions"><a class="pill" href="/">Ver portal ${icon('arrow')}</a><button type="button" class="subtle" id="logout">Cerrar sesión</button></div>
+    </div></header>
+    <div class="workspace-layout">
+      <aside class="workspace-sidebar">
+        <div class="workspace-account"><span class="workspace-avatar" aria-hidden="true">${esc(actor.name.trim().slice(0, 2).toUpperCase())}</span>
+          <div><strong>${esc(actor.name)}</strong><span>${roleLabels[actor.role]}</span></div>
+        </div>
+        <nav aria-label="Áreas del panel" class="workspace-nav">${views.map(key => '<a href="#' + key + '" data-workspace-link="' + key + '"><span aria-hidden="true">' + workspaceViews[key][2] + '</span>' + workspaceViews[key][0] + '</a>').join('')}</nav>
+      </aside>
+      <div class="workspace-content">
+        <div class="workspace-title"><h1 tabindex="-1">Resumen</h1><p></p></div>
+        ${workspaceSummary(views)}
+        <form id="settings" novalidate>
+          ${notesPanel(actor.role === 'author')}
+          ${isManager ? advertisingPanel() + identityPanel() : ''}
+          <div class="save-row workspace-save" hidden><div><strong id="workspace-save-state">Cambios guardados</strong><p class="notice" role="status"></p></div>
+          <button class="button">Guardar cambios ${icon('arrow')}</button></div>
+        </form>
+        ${workspacePanel('medios', '<section class="panel"><div class="workspace-section-heading"><h2>Biblioteca de imágenes</h2><label class="workspace-media-upload">Subir imagen<input id="media-upload" type="file" accept="image/png,image/jpeg,image/webp,image/gif"></label></div><p class="notice" id="media-status" role="status"></p><div id="workspace-media" class="media-grid"></div></section>')}
+        ${isManager ? workspacePanel('usuarios', '<section class="panel" id="accounts"><details class="editor"><summary>＋ Nueva cuenta</summary>' + accountForm() + '</details><div class="account-list"></div><p class="notice account-notice" role="status"></p></section>') +
+          workspacePanel('boletin', '<section class="panel workspace-subscribers"><div><h2>Suscripciones</h2><strong>' + settings.subscriberCount + '</strong></div><a class="button" href="/api/admin/subscribers.csv">Descargar CSV ' + icon('arrow') + '</a></section>') : ''}
+        <p class="workspace-feedback notice" role="status"></p>
+      </div>
+    </div></main>`;
+}
 function admin() {
   const { actor } = settings;
   const isManager = actor.role === 'admin';
   const authorOnly = actor.role === 'author';
-  const ad = settings.ad;
-  root.innerHTML = header() + '<main class="wrap inner"><div class="admin-heading"><div><p class="eyebrow"><span></span> ' + esc(actor.name + ' · ' + roleLabels[actor.role]) + '</p><h1 tabindex="-1">Panel editorial<em>.</em></h1></div><button class="pill" id="logout">Cerrar sesión</button></div><form id="settings">' + (isManager ? '<div class="admin-grid"><section class="panel"><h2>Identidad y redes</h2>' + inputField('Nombre del medio', 'site-name', settings.name, 'required maxlength="65"') + area('Descripción del medio', 'site-description', settings.description, 250) + inputField('Correo de contacto', 'site-contact', settings.contact, 'type="email" maxlength="254"') + upload('Logo del portal', 'logo', settings.logo) + Object.entries(settings.socials).map(([name, value]) => inputField(name, 'social-' + name, value, 'type="url" placeholder="https://"')).join('') + '</section><section class="panel"><h2>Publicidad general</h2><label class="check"><input type="checkbox" name="enabled" ' + (ad.enabled ? 'checked' : '') + '> Mostrar publicidad en el portal</label><label>Ubicación<select name="ad-placement">' + options({ popup: 'Popup', banner: 'Banner de portada', both: 'Popup y banner' }, ad.placement || 'popup') + '</select></label>' + inputField('Título', 'ad-title', ad.title, 'maxlength="100"') + area('Descripción', 'ad-description', ad.description, 500) + upload('Imagen del anuncio', 'ad-image', ad.image) + inputField('Enlace del anuncio', 'ad-url', ad.url, 'type="url" placeholder="https://"') + inputField('Texto del botón', 'ad-button', ad.button, 'maxlength="50"') + '<div class="fields">' + inputField('Demora (segundos)', 'ad-delay', ad.delay, 'type="number" min="0" max="60"') + '<label>Frecuencia<select name="ad-frequency">' + options({ session: 'Una vez por sesión', day: 'Una vez por día', always: 'En cada página' }, ad.frequency) + '</select></label></div><button type="button" class="pill" id="preview-ad">Previsualizar popup</button></section></div><section class="panel notes"><div class="admin-heading"><div><h2>Campañas por sección</h2><p>Elegí una o más ubicaciones por campaña. Los popups se muestran de a uno, en el orden de esta lista, después del popup general si está activo.</p></div><button type="button" class="pill" id="add-campaign">＋ Nueva campaña</button></div><div id="campaign-list">' + (settings.campaigns || []).map(campaignEditor).join('') + '</div></section>' : '') + '<section class="panel notes"><div class="admin-heading"><div><h2>Notas</h2><p>' + (authorOnly ? 'Podés editar tus borradores. Un editor o administrador se encarga de publicarlos.' : 'La primera nota publicada aparece destacada en la portada. Los borradores quedan en el panel.') + '</p></div><button type="button" class="pill" id="add-note">＋ Nueva nota</button></div><div id="note-list">' + articles.map(articleEditor).join('') + '</div></section>' + (isManager ? '<section class="panel notes"><h2>Boletín</h2><p>' + settings.subscriberCount + ' suscripciones registradas.</p><a class="pill" href="/api/admin/subscribers.csv">Descargar suscripciones (CSV)</a></section>' : '') + '<div class="save-row"><button class="button">Guardar cambios ' + icon('arrow') + '</button><p class="notice" role="status"></p></div></form>' + (isManager ? '<section class="panel notes" id="accounts"><h2>Usuarios y roles</h2><p>Administrá el acceso del equipo editorial. Las cuentas desactivadas conservan sus borradores.</p><details class="editor"><summary>Nueva cuenta</summary>' + accountForm() + '</details><div class="account-list"></div><p class="notice account-notice" role="status"></p></section>' : '') + '</main>' + footer();
-  connectHeader();
+  const views = isManager ? Object.keys(workspaceViews) : ['inicio', 'notas', 'medios'];
+  root.innerHTML = buildWorkspace(views, actor);
   const form = root.querySelector('#settings');
   const list = form.querySelector('#note-list');
   const notice = form.querySelector('.save-row .notice');
+  const workspace = root.querySelector('.workspace');
+  const feedback = workspace.querySelector('.workspace-feedback');
+  const saveRow = form.querySelector('.save-row');
+  const saveLabel = form.querySelector('#workspace-save-state');
+  const heading = workspace.querySelector('.workspace-title h1');
+  const noteSearch = form.querySelector('#note-search');
+  const noteStatus = form.querySelector('#note-status');
+  const mediaInput = workspace.querySelector('#media-upload');
+  const mediaStatus = workspace.querySelector('#media-status');
+  const mediaGrid = workspace.querySelector('#workspace-media');
+  let dirty = false;
+  let activeView = '';
+  let loadMediaRequest = 0;
+
+  function syncSave() {
+    saveRow.hidden = !(dirty || editableViews.includes(activeView));
+    saveLabel.textContent = dirty ? 'Cambios sin guardar' : 'Cambios guardados';
+  }
+  function changed() {
+    dirty = true;
+    notice.textContent = '';
+    syncSave();
+  }
+  function showView(key, focus = true) {
+    const view = views.includes(key) ? key : 'inicio';
+    if (view === activeView) return;
+    activeView = view;
+    removeDock();
+    for (const section of workspace.querySelectorAll('[data-view]')) section.hidden = section.dataset.view !== view;
+    for (const link of workspace.querySelectorAll('.workspace-nav a')) {
+      if (link.dataset.workspaceLink === view) link.setAttribute('aria-current', 'page');
+      else link.removeAttribute('aria-current');
+    }
+    heading.textContent = workspaceViews[view][0];
+    heading.nextElementSibling.textContent = workspaceViews[view][1];
+    feedback.textContent = '';
+    syncSave();
+    if (view === 'medios') void refreshMedia();
+    if (focus) {
+      heading.focus({ preventScroll: true });
+      window.scrollTo({ top: 0, behavior: 'instant' });
+      if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        workspace.querySelector('[data-view="' + view + '"]').animate(
+          [{ opacity: .55, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }],
+          { duration: 170, easing: 'ease-out' }
+        );
+      }
+    }
+  }
+  function navigateWorkspace(key) {
+    const hash = '#' + key;
+    if (location.hash !== hash) history.pushState(null, '', hash);
+    showView(key);
+  }
+  workspace.addEventListener('click', event => {
+    const link = event.target.closest('[data-workspace-link]');
+    if (!link || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    navigateWorkspace(link.dataset.workspaceLink);
+  });
+  window.addEventListener('popstate', () => showView(location.hash.slice(1)));
+  window.addEventListener('hashchange', () => showView(location.hash.slice(1)));
+  window.addEventListener('beforeunload', event => {
+    if (!dirty) return;
+    event.preventDefault();
+    event.returnValue = true;
+  });
+
+  function filterNotes() {
+    const query = noteSearch.value.trim().toLocaleLowerCase('es');
+    const state = noteStatus?.value;
+    let shown = 0;
+    for (const editor of list.children) {
+      const title = editor.querySelector('[name=title]').value.toLocaleLowerCase('es');
+      editor.hidden = !title.includes(query) || !!state && editor.querySelector('[name=status]').value !== state;
+      if (!editor.hidden) shown++;
+    }
+    const empty = form.querySelector('#notes-empty');
+    empty.hidden = shown > 0;
+    empty.textContent = list.children.length ? 'No encontramos notas con esos filtros.' : 'Todavía no hay notas.';
+  }
+  async function refreshMedia() {
+    const attempt = ++loadMediaRequest;
+    mediaStatus.textContent = 'Cargando biblioteca…';
+    try {
+      const urls = await request('/api/admin/media');
+      if (attempt !== loadMediaRequest) return;
+      mediaGrid.innerHTML = urls.map((url, i) => '<a href="' + esc(url) + '" target="_blank" rel="noopener" aria-label="Abrir imagen ' + (i + 1) + '"><img src="' +
+        esc(url) + '" alt="" loading="lazy"></a>').join('');
+      mediaStatus.textContent = urls.length ? '' : 'Todavía no hay imágenes cargadas.';
+    } catch (error) {
+      if (attempt === loadMediaRequest) mediaStatus.textContent = error.message;
+    }
+  }
+  mediaInput.onchange = async () => {
+    const file = mediaInput.files[0];
+    if (!file) return;
+    mediaInput.disabled = true;
+    mediaStatus.textContent = 'Subiendo imagen…';
+    try { await uploadImage(file); await refreshMedia(); }
+    catch (error) { mediaStatus.textContent = error.message; }
+    finally { mediaInput.disabled = false; mediaInput.value = ''; }
+  };
+  form.addEventListener('input', event => {
+    if (event.target === noteSearch || event.target === noteStatus) filterNotes();
+    else if (event.target.type !== 'file') changed();
+  });
+  form.addEventListener('editor-change', changed);
+  filterNotes();
+  showView(location.hash.slice(1), false);
   function readAd() {
     const value = name => form.elements['ad-' + name].value;
     return { enabled: form.elements.enabled.checked, placement: value('placement'), title: value('title'), description: value('description'), image: value('image'), url: value('url'), button: value('button'), delay: value('delay'), frequency: value('frequency') };
@@ -464,6 +694,8 @@ function admin() {
       campaigns.insertAdjacentHTML('beforeend', campaignEditor({ id }));
       campaigns.lastElementChild.open = true;
       bindUploads(campaigns.lastElementChild);
+      campaigns.lastElementChild.querySelector('[name=campaign-title]').focus();
+      changed();
     };
     campaigns.addEventListener('input', event => {
       const editor = event.target.closest('.campaign');
@@ -476,10 +708,11 @@ function admin() {
     });
     campaigns.addEventListener('click', event => {
       const editor = event.target.closest('.campaign');
-      if (event.target.matches('[data-campaign-delete]')) editor.remove();
+      if (event.target.matches('[data-campaign-delete]')) { editor.remove(); changed(); }
       if (event.target.matches('[data-campaign-up]') && editor.previousElementSibling) {
         campaigns.insertBefore(editor, editor.previousElementSibling);
         event.target.focus();
+        changed();
       }
       if (!event.target.matches('[data-campaign-preview]')) return;
       const draft = readCampaign(editor);
@@ -498,13 +731,17 @@ function admin() {
   }
   root.querySelector('#logout').onclick = async () => {
     try { await request('/api/logout', 'POST'); location.reload(); }
-    catch (error) { notice.textContent = error.message; }
+    catch (error) { feedback.textContent = error.message; }
   };
   root.querySelector('#add-note').onclick = () => {
     list.insertAdjacentHTML('beforeend', articleEditor({ id: Array.from(crypto.getRandomValues(new Uint8Array(12)), byte => byte.toString(16).padStart(2, '0')).join(''), title: '', category: 'Farándula', status: 'draft' }, list.children.length));
     const editor = list.lastElementChild;
     editor.open = true;
     bindUploads(editor);
+    noteSearch.value = '';
+    if (noteStatus) noteStatus.value = '';
+    filterNotes();
+    changed();
     editor.querySelector('[name=title]').focus();
   };
   function updateSummaries() {
@@ -516,17 +753,32 @@ function admin() {
   list.addEventListener('click', event => {
     const editor = event.target.closest('.editor');
     if (!editor) return;
-    if (event.target.matches('[data-up]') && editor.previousElementSibling) list.insertBefore(editor, editor.previousElementSibling);
-    if (event.target.matches('[data-delete]')) editor.remove();
+    if (event.target.matches('[data-up]') && editor.previousElementSibling) {
+      list.insertBefore(editor, editor.previousElementSibling);
+      event.target.focus();
+      changed();
+    }
+    if (event.target.matches('[data-delete]')) { editor.remove(); filterNotes(); changed(); }
     if (event.target.matches('[data-preview]')) openModal(story(readArticle(editor), true), 'story-preview', 'Vista previa de la nota');
     updateSummaries();
   });
-  form.addEventListener('invalid', event => {
-    const editor = event.target.closest('details');
-    if (editor) editor.open = true;
-  }, true);
   form.onsubmit = async event => {
     event.preventDefault();
+    const invalid = [...form.elements].find(field => field.willValidate && !field.validity.valid);
+    if (invalid) {
+      navigateWorkspace(invalid.closest('[data-view]').dataset.view);
+      const filtered = invalid.closest('[data-article]');
+      if (filtered?.hidden) {
+        noteSearch.value = '';
+        if (noteStatus) noteStatus.value = '';
+        filterNotes();
+      }
+      for (let parent = invalid.parentElement; parent !== form; parent = parent.parentElement) {
+        if (parent.matches('details')) parent.open = true;
+      }
+      invalid.reportValidity();
+      return;
+    }
     if (form.querySelector('[data-pending]')) { notice.textContent = 'Esperá a que termine la carga de imágenes.'; return; }
     const submit = form.querySelector('.save-row button');
     submit.disabled = true;
@@ -546,7 +798,11 @@ function admin() {
       articles = settings.articles || demo;
       articles.forEach((article, index) => { list.children[index].querySelector('[name=publishedAt]').value = localDate(article.publishedAt); });
       root.querySelectorAll('.brand').forEach(element => { element.outerHTML = brand(); });
-      root.querySelector('.social').innerHTML = socialLinks();
+      workspace.querySelector('[data-metric="notas"]').textContent = articles.length;
+      const adMetric = workspace.querySelector('[data-metric="publicidad"]');
+      if (adMetric) adMetric.textContent = settings.campaigns.filter(campaign => campaign.enabled).length + Number(!!settings.ad.enabled);
+      dirty = false;
+      syncSave();
       loader.querySelector('.page-loader-brand').innerHTML = settings.logo
         ? '<img src="' + esc(settings.logo) + '" alt="' + esc(siteName()) + '">'
         : '<span class="brand-icon" aria-hidden="true">✦</span><span>' + esc(siteName()) + '</span>';
@@ -557,7 +813,8 @@ function admin() {
         url.searchParams.set('v', 'panel-' + settings.revision);
         iconLink.href = url.href;
       }
-      notice.textContent = authorOnly ? 'Borradores guardados.' : 'Cambios guardados. La portada muestra las notas publicadas.';
+      notice.textContent = authorOnly ? 'Borradores guardados.' : 'Cambios guardados.';
+      if (saveRow.hidden) feedback.textContent = notice.textContent;
     } catch (error) { notice.textContent = error.message; }
     finally { editable.forEach(element => { element.disabled = false; }); submit.disabled = false; }
   };

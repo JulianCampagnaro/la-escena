@@ -30,6 +30,12 @@ Entrá a [la portada](http://localhost:3000) o al [panel editorial](http://local
 
 Los borradores y las notas con fecha futura quedan en el panel. Cuando llega la fecha programada, la nota aparece en la siguiente consulta. El primer artículo público de la lista editorial es la nota principal. El boletín registra suscripciones y permite exportarlas con sus enlaces de baja. Para enviar campañas, importá el CSV en tu plataforma de envío e incluí el enlace de baja individual. Definí `SITE_URL` antes de exportar para obtener enlaces absolutos.
 
+## Navegar el panel editorial
+
+El panel abre en **Resumen**, con accesos a las tareas según tu rol. **Notas** tiene búsqueda por título y, para editores y administradores, filtro por estado. **Medios** permite subir imágenes y abrir la biblioteca. El administrador también puede entrar directamente a **Publicidad**, **Identidad y redes**, **Usuarios y roles** y **Boletín** desde el menú.
+
+Podés cambiar de pantalla mientras estás editando. **Guardar cambios** guarda juntos los cambios pendientes de notas, publicidad e identidad. Las cuentas se guardan desde su propio formulario y las imágenes se suben en el momento.
+
 ## Cuentas y roles editoriales
 
 Entrá a `/admin` con la contraseña `ADMIN_PASSWORD` y dejá vacío el campo **Usuario** para usar el acceso principal. En **Usuarios y roles → Nueva cuenta**, elegí un usuario, nombre visible, rol y contraseña inicial de 12 caracteres como mínimo. Cada integrante entra en `/admin` con sus propios datos.
