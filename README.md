@@ -21,7 +21,7 @@ Entrá a [la portada](http://localhost:3000) o al [panel editorial](http://local
 | Portada | Destacadas ordenables, novedades, secciones de Farándula, TV, Música, Moda y Redes y buscador |
 | Notas | Autoría, etiquetas, bajada, cuerpo, foto, texto alternativo, crédito, enlaces para compartir y notas relacionadas |
 | Edición | Borradores, vista previa, publicación inmediata o en fecha programada, reordenamiento y eliminación |
-| Identidad | Nombre del medio, logo, descripción, correo de contacto y enlaces sociales |
+| Identidad | Nombre del medio, logo, descripción, correo de contacto y enlaces sociales. El logo también aparece en el acceso privado y durante la navegación entre pantallas |
 | Publicidad | Popup general, banner de portada y campañas por sección con popup o barra inferior plegable |
 | Medios | Carga y reutilización de PNG, JPG, WebP y GIF de hasta 2 MB |
 | Archivo | Filtro por sección, búsqueda por palabra y páginas de resultados |

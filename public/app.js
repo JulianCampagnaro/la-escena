@@ -7,7 +7,7 @@ const esc = (value = '') => String(value).replace(/[&<>"']/g, char => ({ '&': '&
 const request = async (url, method = 'GET', data) => {
   const response = await fetch(url, { method, ...(data ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) } : {}) });
   const result = await response.json();
-  if (!response.ok) throw new Error(result.error);
+  if (!response.ok) throw Object.assign(new Error(result.error), { status: response.status });
   return result;
 };
 let settings;
@@ -207,13 +207,61 @@ function bindUploads(container) {
 }
 const options = (choices, current) => Object.entries(choices).map(([value, label]) => '<option value="' + esc(value) + '"' + (value === current ? ' selected' : '') + '>' + esc(label) + '</option>').join('');
 function login() {
-  root.innerHTML = header() + '<main class="wrap inner"><form id="login" class="panel login"><p class="eyebrow"><span></span> LA ESCENA</p><h1>Panel editorial<em>.</em></h1>' + inputField('Contraseña', 'password', '', 'type="password" required autocomplete="current-password"') + '<button class="button">Ingresar ' + icon('arrow') + '</button><p class="notice" role="status"></p></form></main>' + footer();
-  connectHeader();
-  root.querySelector('#login').onsubmit = async event => {
+  root.innerHTML = `<main class="login-page">
+    <div class="login-layout">
+      <section class="login-identity" aria-label="Identidad del medio">
+        ${brand()}
+      </section>
+      <div class="login-content">
+        <a class="login-back" href="/"><span aria-hidden="true">←</span> Volver al portal</a>
+        <form id="login">
+          <p class="eyebrow"><span></span> ACCESO PRIVADO</p>
+          <h1>Panel editorial<em>.</em></h1>
+          <p class="login-intro">Ingresá tu contraseña para gestionar el portal.</p>
+          <label for="editor-password">Contraseña</label>
+          <div class="password-field">
+            <input id="editor-password" name="password" type="password" autocomplete="current-password" required aria-describedby="login-notice">
+            <button type="button" id="show-password" aria-controls="editor-password">Mostrar</button>
+          </div>
+          <button class="button login-submit">Iniciar sesión ${icon('arrow')}</button>
+          <p id="login-notice" class="notice" role="status"></p>
+        </form>
+      </div>
+    </div>
+  </main>`;
+  const form = root.querySelector('#login');
+  const password = form.elements.password;
+  const toggle = form.querySelector('#show-password');
+  const submit = form.querySelector('.login-submit');
+  const notice = form.querySelector('#login-notice');
+  toggle.onclick = () => {
+    const show = password.type === 'password';
+    password.type = show ? 'text' : 'password';
+    toggle.textContent = show ? 'Ocultar' : 'Mostrar';
+  };
+  form.onsubmit = async event => {
     event.preventDefault();
-    const form = event.currentTarget;
-    try { await request('/api/login', 'POST', { password: new FormData(form).get('password') }); await loadAdmin(); }
-    catch (error) { form.querySelector('.notice').textContent = error.message; }
+    if (submit.disabled) return;
+    const attempt = password.value;
+    submit.disabled = toggle.disabled = true;
+    password.readOnly = true;
+    password.removeAttribute('aria-invalid');
+    notice.textContent = '';
+    submit.textContent = 'Ingresando…';
+    form.setAttribute('aria-busy', 'true');
+    try {
+      await request('/api/login', 'POST', { password: attempt });
+      await loadAdmin();
+      root.querySelector('h1')?.focus();
+    } catch (error) {
+      notice.textContent = error.message;
+      if (error.status === 401) password.setAttribute('aria-invalid', 'true');
+      password.focus();
+    } finally {
+      submit.disabled = toggle.disabled = password.readOnly = false;
+      submit.innerHTML = 'Iniciar sesión ' + icon('arrow');
+      form.removeAttribute('aria-busy');
+    }
   };
 }
 function localDate(timestamp) {
@@ -268,7 +316,7 @@ function readCampaign(editor) {
 }
 function admin() {
   const ad = settings.ad;
-  root.innerHTML = header() + '<main class="wrap inner"><div class="admin-heading"><div><p class="eyebrow"><span></span> ADMINISTRACIÓN</p><h1>Panel editorial<em>.</em></h1></div><button class="pill" id="logout">Cerrar sesión</button></div><form id="settings"><div class="admin-grid"><section class="panel"><h2>Identidad y redes</h2>' + inputField('Nombre del medio', 'site-name', settings.name, 'required maxlength="65"') + area('Descripción del medio', 'site-description', settings.description, 250) + inputField('Correo de contacto', 'site-contact', settings.contact, 'type="email" maxlength="254"') + upload('Logo del portal', 'logo', settings.logo) + Object.entries(settings.socials).map(([name, value]) => inputField(name, 'social-' + name, value, 'type="url" placeholder="https://"')).join('') + '</section><section class="panel"><h2>Publicidad general</h2><label class="check"><input type="checkbox" name="enabled" ' + (ad.enabled ? 'checked' : '') + '> Mostrar publicidad en el portal</label><label>Ubicación<select name="ad-placement">' + options({ popup: 'Popup', banner: 'Banner de portada', both: 'Popup y banner' }, ad.placement || 'popup') + '</select></label>' + inputField('Título', 'ad-title', ad.title, 'maxlength="100"') + area('Descripción', 'ad-description', ad.description, 500) + upload('Imagen del anuncio', 'ad-image', ad.image) + inputField('Enlace del anuncio', 'ad-url', ad.url, 'type="url" placeholder="https://"') + inputField('Texto del botón', 'ad-button', ad.button, 'maxlength="50"') + '<div class="fields">' + inputField('Demora (segundos)', 'ad-delay', ad.delay, 'type="number" min="0" max="60"') + '<label>Frecuencia<select name="ad-frequency">' + options({ session: 'Una vez por sesión', day: 'Una vez por día', always: 'En cada página' }, ad.frequency) + '</select></label></div><button type="button" class="pill" id="preview-ad">Previsualizar popup</button></section></div><section class="panel notes"><div class="admin-heading"><div><h2>Campañas por sección</h2><p>Elegí dónde mostrar cada campaña. Si hay varias del mismo formato en una sección, se usa la primera activa.</p></div><button type="button" class="pill" id="add-campaign">＋ Nueva campaña</button></div><div id="campaign-list">' + (settings.campaigns || []).map(campaignEditor).join('') + '</div></section><section class="panel notes"><div class="admin-heading"><div><h2>Notas</h2><p>La primera nota publicada aparece destacada en la portada. Los borradores quedan en el panel.</p></div><button type="button" class="pill" id="add-note">＋ Nueva nota</button></div><div id="note-list">' + articles.map(articleEditor).join('') + '</div></section><section class="panel notes"><h2>Boletín</h2><p>' + settings.subscriberCount + ' suscripciones registradas.</p><a class="pill" href="/api/admin/subscribers.csv">Descargar suscripciones (CSV)</a></section><div class="save-row"><button class="button">Guardar cambios ' + icon('arrow') + '</button><p class="notice" role="status"></p></div></form></main>' + footer();
+  root.innerHTML = header() + '<main class="wrap inner"><div class="admin-heading"><div><p class="eyebrow"><span></span> ADMINISTRACIÓN</p><h1 tabindex="-1">Panel editorial<em>.</em></h1></div><button class="pill" id="logout">Cerrar sesión</button></div><form id="settings"><div class="admin-grid"><section class="panel"><h2>Identidad y redes</h2>' + inputField('Nombre del medio', 'site-name', settings.name, 'required maxlength="65"') + area('Descripción del medio', 'site-description', settings.description, 250) + inputField('Correo de contacto', 'site-contact', settings.contact, 'type="email" maxlength="254"') + upload('Logo del portal', 'logo', settings.logo) + Object.entries(settings.socials).map(([name, value]) => inputField(name, 'social-' + name, value, 'type="url" placeholder="https://"')).join('') + '</section><section class="panel"><h2>Publicidad general</h2><label class="check"><input type="checkbox" name="enabled" ' + (ad.enabled ? 'checked' : '') + '> Mostrar publicidad en el portal</label><label>Ubicación<select name="ad-placement">' + options({ popup: 'Popup', banner: 'Banner de portada', both: 'Popup y banner' }, ad.placement || 'popup') + '</select></label>' + inputField('Título', 'ad-title', ad.title, 'maxlength="100"') + area('Descripción', 'ad-description', ad.description, 500) + upload('Imagen del anuncio', 'ad-image', ad.image) + inputField('Enlace del anuncio', 'ad-url', ad.url, 'type="url" placeholder="https://"') + inputField('Texto del botón', 'ad-button', ad.button, 'maxlength="50"') + '<div class="fields">' + inputField('Demora (segundos)', 'ad-delay', ad.delay, 'type="number" min="0" max="60"') + '<label>Frecuencia<select name="ad-frequency">' + options({ session: 'Una vez por sesión', day: 'Una vez por día', always: 'En cada página' }, ad.frequency) + '</select></label></div><button type="button" class="pill" id="preview-ad">Previsualizar popup</button></section></div><section class="panel notes"><div class="admin-heading"><div><h2>Campañas por sección</h2><p>Elegí dónde mostrar cada campaña. Si hay varias del mismo formato en una sección, se usa la primera activa.</p></div><button type="button" class="pill" id="add-campaign">＋ Nueva campaña</button></div><div id="campaign-list">' + (settings.campaigns || []).map(campaignEditor).join('') + '</div></section><section class="panel notes"><div class="admin-heading"><div><h2>Notas</h2><p>La primera nota publicada aparece destacada en la portada. Los borradores quedan en el panel.</p></div><button type="button" class="pill" id="add-note">＋ Nueva nota</button></div><div id="note-list">' + articles.map(articleEditor).join('') + '</div></section><section class="panel notes"><h2>Boletín</h2><p>' + settings.subscriberCount + ' suscripciones registradas.</p><a class="pill" href="/api/admin/subscribers.csv">Descargar suscripciones (CSV)</a></section><div class="save-row"><button class="button">Guardar cambios ' + icon('arrow') + '</button><p class="notice" role="status"></p></div></form></main>' + footer();
   connectHeader();
   const form = root.querySelector('#settings');
   const list = form.querySelector('#note-list');
@@ -351,11 +399,45 @@ function admin() {
       articles.forEach((article, index) => { list.children[index].querySelector('[name=publishedAt]').value = localDate(article.publishedAt); });
       root.querySelectorAll('.brand').forEach(element => { element.outerHTML = brand(); });
       root.querySelector('.social').innerHTML = socialLinks();
+      loader.querySelector('.page-loader-brand').innerHTML = settings.logo
+        ? '<img src="' + esc(settings.logo) + '" alt="' + esc(siteName()) + '">'
+        : '<span class="brand-icon" aria-hidden="true">✦</span><span>' + esc(siteName()) + '</span>';
       notice.textContent = 'Cambios guardados. La portada muestra las notas publicadas.';
     } catch (error) { notice.textContent = error.message; }
     finally { editable.forEach(element => { element.disabled = false; }); submit.disabled = false; }
   };
 }
+const loader = document.querySelector('#page-loader');
+let loaderTimer;
+let navigationTimeout;
+function hideLoader() {
+  clearTimeout(loaderTimer);
+  clearTimeout(navigationTimeout);
+  loader.hidden = true;
+}
+function showLoader({ navigation = false } = {}) {
+  clearTimeout(loaderTimer);
+  loaderTimer = setTimeout(() => { loader.hidden = false; }, navigation ? 90 : 160);
+  if (navigation) {
+    clearTimeout(navigationTimeout);
+    navigationTimeout = setTimeout(hideLoader, 10000);
+  }
+}
+document.addEventListener('click', event => {
+  if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  const anchor = event.target.closest('a[href]');
+  if (!anchor || (anchor.target && anchor.target !== '_self') || anchor.hasAttribute('download')) return;
+  const url = new URL(anchor.href, location.href);
+  if (url.origin !== location.origin || !/^\/(?:admin|archivo|contacto|privacidad|baja|seccion\/[a-z]+|nota\/[a-z0-9-]+)?\/?$/.test(url.pathname)) return;
+  if (url.pathname === location.pathname && url.search === location.search && url.hash) return;
+  if (modal.open) modal.close();
+  showLoader({ navigation: true });
+});
+document.addEventListener('submit', event => {
+  if (!event.defaultPrevented && event.target.matches('.archive-filter')) showLoader({ navigation: true });
+});
+window.addEventListener('pageshow', event => { if (event.persisted) hideLoader(); });
+showLoader();
 try {
   settings = await request('/api/settings');
   articles = settings.articles || demo;
@@ -396,4 +478,6 @@ try {
   }
 } catch (error) {
   root.innerHTML = '<main class="wrap inner"><h1>No pudimos cargar el portal</h1><p>' + esc(error.message) + '</p><a class="pill" href="/">Volver a intentar</a></main>';
+} finally {
+  hideLoader();
 }

@@ -24,11 +24,17 @@ export function html(template, path, config, site) {
   }).replace(/</g, '\\u003c') + '</script>' : '';
   const collection = (section ? config.articles.filter(note => note.category === section) : config.articles).slice(0, 18);
   const showCollection = !title || section || path === '/archivo';
+  const loadingBrand = config.logo
+    ? '<img src="' + escape(config.logo) + '" alt="' + escape(config.name) + '">'
+    : '<span class="brand-icon" aria-hidden="true">✦</span><span>' + escape(config.name) + '</span>';
+  const loader = '<div id="page-loader" class="page-loader" role="status" hidden><div class="page-loader-brand">' +
+    loadingBrand + '</div><span>Cargando…</span><span class="loading-track" aria-hidden="true"></span></div>';
   const fallback = '<header class="wrap"><a href="/">' + escape(config.name) + '</a></header><main class="wrap inner"><h1>' + escape(title || config.name) + '</h1>' +
     (article ? '<p>' + escape(description) + '</p>' + article.body.split(/\n+/).map(p => '<p>' + escape(p) + '</p>').join('') : '') +
     (showCollection ? '<ul>' + collection.map(note => '<li><a href="/nota/' + note.id + '">' + escape(note.title) + '</a></li>').join('') + '</ul>' : '') +
     '</main>';
   return template.replace('<!--HEAD-->', () => '<title>' + escape(label) + '</title><meta name="description" content="' + escape(description) + '"><meta property="og:title" content="' + escape(label) + '"><meta property="og:description" content="' + escape(description) + '"><meta property="og:type" content="' + (article ? 'article' : 'website') + '"><link rel="alternate" type="application/rss+xml" title="RSS" href="/rss.xml">' + robots + canonical + photo + structured)
+    .replace('<!--LOADER-->', () => loader)
     .replace('<!--CONTENT-->', () => fallback);
 }
 
