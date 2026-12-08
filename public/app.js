@@ -256,7 +256,10 @@ function login() {
         <form id="login">
           <p class="eyebrow"><span></span> ACCESO PRIVADO</p>
           <h1>Panel editorial<em>.</em></h1>
-          <p class="login-intro">Ingresá tu contraseña para gestionar el portal.</p>
+          <p class="login-intro">Ingresá con tu cuenta editorial.</p>
+          <label for="editor-username">Usuario</label>
+          <input id="editor-username" name="username" autocomplete="username" maxlength="40" aria-describedby="editor-username-hint">
+          <p id="editor-username-hint" class="login-hint">Para el acceso principal, dejá el usuario vacío.</p>
           <label for="editor-password">Contraseña</label>
           <div class="password-field">
             <input id="editor-password" name="password" type="password" autocomplete="current-password" required aria-describedby="login-notice">
@@ -289,7 +292,7 @@ function login() {
     submit.textContent = 'Ingresando…';
     form.setAttribute('aria-busy', 'true');
     try {
-      await request('/api/login', 'POST', { password: attempt });
+      await request('/api/login', 'POST', { username: form.elements.username.value, password: attempt });
       await loadAdmin();
       root.querySelector('h1')?.focus();
     } catch (error) {
@@ -308,9 +311,14 @@ function localDate(timestamp) {
   const date = new Date(timestamp);
   return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 }
+const roleLabels = { admin: 'Administrador', editor: 'Editor', author: 'Autor' };
 const states = { draft: 'Borrador', published: 'Publicada', scheduled: 'Programada' };
 function articleEditor(article, index) {
-  return '<details class="editor" data-article="' + esc(article.id) + '"><summary>' + (index === 0 ? 'Portada · ' : '') + esc(article.title || 'Nueva nota') + ' · ' + states[article.status || 'published'] + '</summary><div class="editor-fields">' + inputField('Título', 'title', article.title, 'required maxlength="180"') + '<div class="fields">' + '<label>Sección<select name="category">' + options(Object.fromEntries(Object.values(sections).map(name => [name, name])), article.category) + '</select></label>' + inputField('Etiqueta de portada', 'label', article.label || '', 'maxlength="30"') + '</div>' + '<div class="fields"><label>Estado<select name="status">' + options(states, article.status || 'published') + '</select></label>' + inputField('Fecha y hora (zona del dispositivo)', 'publishedAt', localDate(article.publishedAt), 'type="datetime-local"') + '</div>' + inputField('Autoría', 'author', article.author || '', 'maxlength="100"') + inputField('Etiquetas separadas por comas', 'tags', article.tags || '', 'maxlength="200"') + inputField('Texto alternativo de la foto', 'imageAlt', article.imageAlt || '', 'maxlength="180"') + inputField('Crédito de la foto', 'imageCredit', article.imageCredit || '', 'maxlength="100"') + '<input type="hidden" name="time" value="' + esc(article.time || '') + '">' + area('Bajada', 'summary', article.summary || '', 350) + area('Cuerpo de la nota', 'body', article.body || '', 16000) + upload('Foto de la nota', 'image', article.image || '') + '<div class="admin-actions"><button type="button" class="subtle" data-preview>Vista previa</button><button type="button" class="subtle" data-up>Subir posición</button><button type="button" class="subtle" data-delete>Eliminar nota</button></div></div></details>';
+  const authorOnly = settings.actor.role === 'author';
+  const statusFields = authorOnly ? '<input type="hidden" name="status" value="draft"><input type="hidden" name="publishedAt" value="">' :
+    '<div class="fields"><label>Estado<select name="status">' + options(states, article.status || 'published') + '</select></label>' +
+    inputField('Fecha y hora (zona del dispositivo)', 'publishedAt', localDate(article.publishedAt), 'type="datetime-local"') + '</div>';
+  return '<details class="editor" data-article="' + esc(article.id) + '"><summary>' + (!authorOnly && index === 0 ? 'Portada · ' : '') + esc(article.title || 'Nueva nota') + ' · ' + states[article.status || 'published'] + '</summary><div class="editor-fields">' + inputField('Título', 'title', article.title, 'required maxlength="180"') + '<div class="fields">' + '<label>Sección<select name="category">' + options(Object.fromEntries(Object.values(sections).map(name => [name, name])), article.category) + '</select></label>' + inputField('Etiqueta de portada', 'label', article.label || '', 'maxlength="30"') + '</div>' + statusFields + inputField('Autoría', 'author', article.author || '', 'maxlength="100"') + inputField('Etiquetas separadas por comas', 'tags', article.tags || '', 'maxlength="200"') + inputField('Texto alternativo de la foto', 'imageAlt', article.imageAlt || '', 'maxlength="180"') + inputField('Crédito de la foto', 'imageCredit', article.imageCredit || '', 'maxlength="100"') + '<input type="hidden" name="time" value="' + esc(article.time || '') + '">' + area('Bajada', 'summary', article.summary || '', 350) + area('Cuerpo de la nota', 'body', article.body || '', 16000) + upload('Foto de la nota', 'image', article.image || '') + '<div class="admin-actions"><button type="button" class="subtle" data-preview>Vista previa</button>' + (authorOnly ? '' : '<button type="button" class="subtle" data-up>Subir posición</button>') + '<button type="button" class="subtle" data-delete>Eliminar nota</button></div></div></details>';
 }
 async function loadAdmin() {
   settings = await request('/api/admin/settings');
@@ -367,56 +375,98 @@ function readCampaign(editor) {
     placements: [...editor.querySelectorAll('[data-placement]:checked')].map(input => input.dataset.placement), title: val('title'), description: val('description'), image: val('image'),
     url: val('url'), button: val('button'), delay: val('delay'), frequency: val('frequency') };
 }
+function accountForm(account = null) {
+  return '<form class="account-form" data-existing="' + Boolean(account) + '">' +
+    inputField('Usuario', 'username', account?.username || '', 'required maxlength="40"' + (account ? ' readonly' : '')) +
+    inputField('Nombre visible', 'name', account?.name || '', 'required maxlength="100"') +
+    '<label>Rol<select name="role">' + options(roleLabels, account?.role || 'author') + '</select></label>' +
+    inputField(account ? 'Nueva contraseña (opcional)' : 'Contraseña inicial', 'password', '', 'type="password" autocomplete="new-password" minlength="12" maxlength="256"' + (account ? '' : ' required')) +
+    '<label class="check"><input type="checkbox" name="active" ' + (account?.active === false ? '' : 'checked') + '> Cuenta activa</label>' +
+    '<button class="pill">' + (account ? 'Guardar cuenta' : 'Crear cuenta') + '</button><p class="notice" role="status"></p></form>';
+}
+async function manageAccounts(panel) {
+  const list = panel.querySelector('.account-list');
+  const note = panel.querySelector('.account-notice');
+  function render(accounts) {
+    list.innerHTML = accounts.map(account => '<details class="editor"><summary>' + esc(account.name) + ' · ' +
+      roleLabels[account.role] + (account.active ? '' : ' · Desactivada') + '</summary>' + accountForm(account) + '</details>').join('');
+  }
+  try { render(await request('/api/admin/accounts')); }
+  catch (error) { note.textContent = error.message; }
+  panel.onsubmit = async event => {
+    if (!event.target.matches('.account-form')) return;
+    event.preventDefault();
+    const form = event.target;
+    const submit = form.querySelector('button');
+    if (submit.disabled) return;
+    submit.disabled = true;
+    const values = Object.fromEntries(new FormData(form));
+    try {
+      render(await request('/api/admin/accounts', form.dataset.existing === 'true' ? 'PUT' : 'POST', {
+        ...values, active: form.elements.active.checked
+      }));
+      if (form.dataset.existing === 'false') form.reset();
+      note.textContent = 'Cuenta guardada.';
+    } catch (error) { form.querySelector('.notice').textContent = error.message; }
+    finally { submit.disabled = false; form.elements.password.value = ''; }
+  };
+}
 function admin() {
+  const { actor } = settings;
+  const isManager = actor.role === 'admin';
+  const authorOnly = actor.role === 'author';
   const ad = settings.ad;
-  root.innerHTML = header() + '<main class="wrap inner"><div class="admin-heading"><div><p class="eyebrow"><span></span> ADMINISTRACIÓN</p><h1 tabindex="-1">Panel editorial<em>.</em></h1></div><button class="pill" id="logout">Cerrar sesión</button></div><form id="settings"><div class="admin-grid"><section class="panel"><h2>Identidad y redes</h2>' + inputField('Nombre del medio', 'site-name', settings.name, 'required maxlength="65"') + area('Descripción del medio', 'site-description', settings.description, 250) + inputField('Correo de contacto', 'site-contact', settings.contact, 'type="email" maxlength="254"') + upload('Logo del portal', 'logo', settings.logo) + Object.entries(settings.socials).map(([name, value]) => inputField(name, 'social-' + name, value, 'type="url" placeholder="https://"')).join('') + '</section><section class="panel"><h2>Publicidad general</h2><label class="check"><input type="checkbox" name="enabled" ' + (ad.enabled ? 'checked' : '') + '> Mostrar publicidad en el portal</label><label>Ubicación<select name="ad-placement">' + options({ popup: 'Popup', banner: 'Banner de portada', both: 'Popup y banner' }, ad.placement || 'popup') + '</select></label>' + inputField('Título', 'ad-title', ad.title, 'maxlength="100"') + area('Descripción', 'ad-description', ad.description, 500) + upload('Imagen del anuncio', 'ad-image', ad.image) + inputField('Enlace del anuncio', 'ad-url', ad.url, 'type="url" placeholder="https://"') + inputField('Texto del botón', 'ad-button', ad.button, 'maxlength="50"') + '<div class="fields">' + inputField('Demora (segundos)', 'ad-delay', ad.delay, 'type="number" min="0" max="60"') + '<label>Frecuencia<select name="ad-frequency">' + options({ session: 'Una vez por sesión', day: 'Una vez por día', always: 'En cada página' }, ad.frequency) + '</select></label></div><button type="button" class="pill" id="preview-ad">Previsualizar popup</button></section></div><section class="panel notes"><div class="admin-heading"><div><h2>Campañas por sección</h2><p>Elegí una o más ubicaciones por campaña. Los popups se muestran de a uno, en el orden de esta lista, después del popup general si está activo.</p></div><button type="button" class="pill" id="add-campaign">＋ Nueva campaña</button></div><div id="campaign-list">' + (settings.campaigns || []).map(campaignEditor).join('') + '</div></section><section class="panel notes"><div class="admin-heading"><div><h2>Notas</h2><p>La primera nota publicada aparece destacada en la portada. Los borradores quedan en el panel.</p></div><button type="button" class="pill" id="add-note">＋ Nueva nota</button></div><div id="note-list">' + articles.map(articleEditor).join('') + '</div></section><section class="panel notes"><h2>Boletín</h2><p>' + settings.subscriberCount + ' suscripciones registradas.</p><a class="pill" href="/api/admin/subscribers.csv">Descargar suscripciones (CSV)</a></section><div class="save-row"><button class="button">Guardar cambios ' + icon('arrow') + '</button><p class="notice" role="status"></p></div></form></main>' + footer();
+  root.innerHTML = header() + '<main class="wrap inner"><div class="admin-heading"><div><p class="eyebrow"><span></span> ' + esc(actor.name + ' · ' + roleLabels[actor.role]) + '</p><h1 tabindex="-1">Panel editorial<em>.</em></h1></div><button class="pill" id="logout">Cerrar sesión</button></div><form id="settings">' + (isManager ? '<div class="admin-grid"><section class="panel"><h2>Identidad y redes</h2>' + inputField('Nombre del medio', 'site-name', settings.name, 'required maxlength="65"') + area('Descripción del medio', 'site-description', settings.description, 250) + inputField('Correo de contacto', 'site-contact', settings.contact, 'type="email" maxlength="254"') + upload('Logo del portal', 'logo', settings.logo) + Object.entries(settings.socials).map(([name, value]) => inputField(name, 'social-' + name, value, 'type="url" placeholder="https://"')).join('') + '</section><section class="panel"><h2>Publicidad general</h2><label class="check"><input type="checkbox" name="enabled" ' + (ad.enabled ? 'checked' : '') + '> Mostrar publicidad en el portal</label><label>Ubicación<select name="ad-placement">' + options({ popup: 'Popup', banner: 'Banner de portada', both: 'Popup y banner' }, ad.placement || 'popup') + '</select></label>' + inputField('Título', 'ad-title', ad.title, 'maxlength="100"') + area('Descripción', 'ad-description', ad.description, 500) + upload('Imagen del anuncio', 'ad-image', ad.image) + inputField('Enlace del anuncio', 'ad-url', ad.url, 'type="url" placeholder="https://"') + inputField('Texto del botón', 'ad-button', ad.button, 'maxlength="50"') + '<div class="fields">' + inputField('Demora (segundos)', 'ad-delay', ad.delay, 'type="number" min="0" max="60"') + '<label>Frecuencia<select name="ad-frequency">' + options({ session: 'Una vez por sesión', day: 'Una vez por día', always: 'En cada página' }, ad.frequency) + '</select></label></div><button type="button" class="pill" id="preview-ad">Previsualizar popup</button></section></div><section class="panel notes"><div class="admin-heading"><div><h2>Campañas por sección</h2><p>Elegí una o más ubicaciones por campaña. Los popups se muestran de a uno, en el orden de esta lista, después del popup general si está activo.</p></div><button type="button" class="pill" id="add-campaign">＋ Nueva campaña</button></div><div id="campaign-list">' + (settings.campaigns || []).map(campaignEditor).join('') + '</div></section>' : '') + '<section class="panel notes"><div class="admin-heading"><div><h2>Notas</h2><p>' + (authorOnly ? 'Podés editar tus borradores. Un editor o administrador se encarga de publicarlos.' : 'La primera nota publicada aparece destacada en la portada. Los borradores quedan en el panel.') + '</p></div><button type="button" class="pill" id="add-note">＋ Nueva nota</button></div><div id="note-list">' + articles.map(articleEditor).join('') + '</div></section>' + (isManager ? '<section class="panel notes"><h2>Boletín</h2><p>' + settings.subscriberCount + ' suscripciones registradas.</p><a class="pill" href="/api/admin/subscribers.csv">Descargar suscripciones (CSV)</a></section>' : '') + '<div class="save-row"><button class="button">Guardar cambios ' + icon('arrow') + '</button><p class="notice" role="status"></p></div></form>' + (isManager ? '<section class="panel notes" id="accounts"><h2>Usuarios y roles</h2><p>Administrá el acceso del equipo editorial. Las cuentas desactivadas conservan sus borradores.</p><details class="editor"><summary>Nueva cuenta</summary>' + accountForm() + '</details><div class="account-list"></div><p class="notice account-notice" role="status"></p></section>' : '') + '</main>' + footer();
   connectHeader();
   const form = root.querySelector('#settings');
   const list = form.querySelector('#note-list');
-  const notice = form.querySelector('.notice');
+  const notice = form.querySelector('.save-row .notice');
   function readAd() {
     const value = name => form.elements['ad-' + name].value;
     return { enabled: form.elements.enabled.checked, placement: value('placement'), title: value('title'), description: value('description'), image: value('image'), url: value('url'), button: value('button'), delay: value('delay'), frequency: value('frequency') };
   }
   bindUploads(form);
   const campaigns = form.querySelector('#campaign-list');
-  form.querySelector('#add-campaign').onclick = () => {
-    if (campaigns.children.length >= 25) { notice.textContent = 'Podés guardar hasta 25 campañas.'; return; }
-    const id = Array.from(crypto.getRandomValues(new Uint8Array(12)), byte => byte.toString(16).padStart(2, '0')).join('');
-    campaigns.insertAdjacentHTML('beforeend', campaignEditor({ id }));
-    campaigns.lastElementChild.open = true;
-    bindUploads(campaigns.lastElementChild);
-  };
-  campaigns.addEventListener('input', event => {
-    const editor = event.target.closest('.campaign');
-    if (event.target.matches('[data-placement]')) {
-      const { placements } = readCampaign(editor);
-      editor.querySelector('.creative-guide').innerHTML = campaignGuide(placements);
-      editor.querySelector('.campaign-previews').innerHTML = campaignPreviews(placements);
-    }
-    if (event.target.name === 'campaign-title') editor.querySelector('summary').textContent = event.target.value.trim() || 'Nueva campaña';
-  });
-  campaigns.addEventListener('click', event => {
-    const editor = event.target.closest('.campaign');
-    if (event.target.matches('[data-campaign-delete]')) editor.remove();
-    if (event.target.matches('[data-campaign-up]') && editor.previousElementSibling) {
-      campaigns.insertBefore(editor, editor.previousElementSibling);
-      event.target.focus();
-    }
-    if (!event.target.matches('[data-campaign-preview]')) return;
-    const draft = readCampaign(editor);
-    if (draft.url && !/^https?:\/\//i.test(draft.url)) { notice.textContent = 'Usá un enlace http:// o https://.'; return; }
-    draft.title ||= 'Tu anuncio';
-    const format = event.target.dataset.campaignPreview;
-    if (format === 'sticky') stickyAd(draft, true);
-    else if (format === 'popup') openModal(adMarkup(draft), 'ad-dialog campaign-popup', 'Vista previa de la publicidad');
-    else openModal('<div class="sponsored-card">' + adMarkup(draft) + '</div>', 'ad-dialog sponsored-preview sponsored-preview-' + format, 'Vista previa de la publicidad');
-  });
-  root.querySelector('#preview-ad').onclick = () => {
-    const draft = readAd();
-    if (draft.url && !/^https?:\/\//i.test(draft.url)) { form.elements['ad-url'].reportValidity(); notice.textContent = 'Usá un enlace http:// o https://.'; return; }
-    openModal(adMarkup({ ...draft, title: draft.title || 'Tu anuncio' }), 'ad-dialog', 'Vista previa de la publicidad');
-  };
+  if (isManager) {
+    manageAccounts(root.querySelector('#accounts'));
+    form.querySelector('#add-campaign').onclick = () => {
+      if (campaigns.children.length >= 25) { notice.textContent = 'Podés guardar hasta 25 campañas.'; return; }
+      const id = Array.from(crypto.getRandomValues(new Uint8Array(12)), byte => byte.toString(16).padStart(2, '0')).join('');
+      campaigns.insertAdjacentHTML('beforeend', campaignEditor({ id }));
+      campaigns.lastElementChild.open = true;
+      bindUploads(campaigns.lastElementChild);
+    };
+    campaigns.addEventListener('input', event => {
+      const editor = event.target.closest('.campaign');
+      if (event.target.matches('[data-placement]')) {
+        const { placements } = readCampaign(editor);
+        editor.querySelector('.creative-guide').innerHTML = campaignGuide(placements);
+        editor.querySelector('.campaign-previews').innerHTML = campaignPreviews(placements);
+      }
+      if (event.target.name === 'campaign-title') editor.querySelector('summary').textContent = event.target.value.trim() || 'Nueva campaña';
+    });
+    campaigns.addEventListener('click', event => {
+      const editor = event.target.closest('.campaign');
+      if (event.target.matches('[data-campaign-delete]')) editor.remove();
+      if (event.target.matches('[data-campaign-up]') && editor.previousElementSibling) {
+        campaigns.insertBefore(editor, editor.previousElementSibling);
+        event.target.focus();
+      }
+      if (!event.target.matches('[data-campaign-preview]')) return;
+      const draft = readCampaign(editor);
+      if (draft.url && !/^https?:\/\//i.test(draft.url)) { notice.textContent = 'Usá un enlace http:// o https://.'; return; }
+      draft.title ||= 'Tu anuncio';
+      const format = event.target.dataset.campaignPreview;
+      if (format === 'sticky') stickyAd(draft, true);
+      else if (format === 'popup') openModal(adMarkup(draft), 'ad-dialog campaign-popup', 'Vista previa de la publicidad');
+      else openModal('<div class="sponsored-card">' + adMarkup(draft) + '</div>', 'ad-dialog sponsored-preview sponsored-preview-' + format, 'Vista previa de la publicidad');
+    });
+    root.querySelector('#preview-ad').onclick = () => {
+      const draft = readAd();
+      if (draft.url && !/^https?:\/\//i.test(draft.url)) { form.elements['ad-url'].reportValidity(); notice.textContent = 'Usá un enlace http:// o https://.'; return; }
+      openModal(adMarkup({ ...draft, title: draft.title || 'Tu anuncio' }), 'ad-dialog', 'Vista previa de la publicidad');
+    };
+  }
   root.querySelector('#logout').onclick = async () => {
     try { await request('/api/logout', 'POST'); location.reload(); }
     catch (error) { notice.textContent = error.message; }
@@ -430,7 +480,7 @@ function admin() {
   };
   function updateSummaries() {
     [...list.children].forEach((editor, i) => {
-      editor.querySelector('summary').textContent = (i === 0 ? 'Portada · ' : '') + (editor.querySelector('[name=title]').value.trim() || 'Nueva nota') + ' · ' + states[editor.querySelector('[name=status]').value];
+      editor.querySelector('summary').textContent = (!authorOnly && i === 0 ? 'Portada · ' : '') + (editor.querySelector('[name=title]').value.trim() || 'Nueva nota') + ' · ' + states[editor.querySelector('[name=status]').value];
     });
   }
   list.addEventListener('input', event => { if (['title', 'status'].includes(event.target.name)) updateSummaries(); });
@@ -456,8 +506,14 @@ function admin() {
     editable.forEach(element => { element.disabled = true; });
     try {
       const notes = [...list.children].map(readArticle);
-      const socials = Object.fromEntries(Object.keys(settings.socials).map(name => [name, form.elements['social-' + name].value]));
-      settings = await request('/api/admin/settings', 'PUT', { revision: settings.revision, name: form.elements['site-name'].value, description: form.elements['site-description'].value, contact: form.elements['site-contact'].value, logo: form.elements.logo.value, socials, ad: readAd(), campaigns: [...campaigns.children].map(readCampaign), articles: notes });
+      const update = { revision: settings.revision, articles: notes };
+      if (isManager) Object.assign(update, {
+        name: form.elements['site-name'].value, description: form.elements['site-description'].value,
+        contact: form.elements['site-contact'].value, logo: form.elements.logo.value,
+        socials: Object.fromEntries(Object.keys(settings.socials).map(name => [name, form.elements['social-' + name].value])),
+        ad: readAd(), campaigns: [...campaigns.children].map(readCampaign)
+      });
+      settings = await request('/api/admin/settings', 'PUT', update);
       articles = settings.articles || demo;
       articles.forEach((article, index) => { list.children[index].querySelector('[name=publishedAt]').value = localDate(article.publishedAt); });
       root.querySelectorAll('.brand').forEach(element => { element.outerHTML = brand(); });
@@ -472,7 +528,7 @@ function admin() {
         url.searchParams.set('v', 'panel-' + settings.revision);
         iconLink.href = url.href;
       }
-      notice.textContent = 'Cambios guardados. La portada muestra las notas publicadas.';
+      notice.textContent = authorOnly ? 'Borradores guardados.' : 'Cambios guardados. La portada muestra las notas publicadas.';
     } catch (error) { notice.textContent = error.message; }
     finally { editable.forEach(element => { element.disabled = false; }); submit.disabled = false; }
   };

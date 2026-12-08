@@ -30,6 +30,18 @@ Entrá a [la portada](http://localhost:3000) o al [panel editorial](http://local
 
 Los borradores y las notas con fecha futura quedan en el panel. Cuando llega la fecha programada, la nota aparece en la siguiente consulta. El primer artículo público de la lista editorial es la nota principal. El boletín registra suscripciones y permite exportarlas con sus enlaces de baja. Para enviar campañas, importá el CSV en tu plataforma de envío e incluí el enlace de baja individual. Definí `SITE_URL` antes de exportar para obtener enlaces absolutos.
 
+## Cuentas y roles editoriales
+
+Entrá a `/admin` con la contraseña `ADMIN_PASSWORD` y dejá vacío el campo **Usuario** para usar el acceso principal. En **Usuarios y roles → Nueva cuenta**, elegí un usuario, nombre visible, rol y contraseña inicial de 12 caracteres como mínimo. Cada integrante entra en `/admin` con sus propios datos.
+
+| Rol | Acceso |
+| --- | --- |
+| Administrador | Cuentas y roles, identidad del medio, publicidad, boletín, medios y todas las notas |
+| Editor | Biblioteca de medios y todas las notas, con publicación, programación y orden de portada |
+| Autor | Biblioteca de medios y creación, edición, vista previa y eliminación de sus propios borradores |
+
+El administrador puede cambiar roles o restablecer contraseñas. Desactivar una cuenta revoca su acceso y conserva sus borradores para el equipo. Un cambio de rol o contraseña invalida la sesión anterior. La biblioteca usa el mismo almacén público de imágenes del sitio.
+
 ## Identidad del navegador y de Apple
 
 En **Panel editorial → Identidad y redes**, guardá el **Logo del portal** y el **Nombre del medio**. El mismo logo genera automáticamente un favicon PNG de 32 × 32 px y un ícono de Apple de 180 × 180 px. El nombre del medio se publica como etiqueta sugerida al agregar el portal a la pantalla de inicio de iPhone o iPad. iOS puede conservar el ícono o el nombre de un acceso directo que ya se había creado. En ese caso, volvé a agregar el acceso para ver el cambio.
@@ -99,7 +111,7 @@ docker run --rm -p 3000:3000 --env-file .env -e DATA_DIR=/app/data \
   -v la-escena-data:/app/data la-escena
 ```
 
-El almacenamiento local está pensado para **una instancia**. El directorio de datos contiene configuración editorial, suscripciones y archivos subidos. Hacé copias de seguridad de todo el directorio con el servicio detenido y restauralo con el servidor apagado. En modo local, las sesiones del panel duran ocho horas y se reinician al reiniciar el proceso. El panel tiene una cuenta administrativa.
+El almacenamiento local está pensado para **una instancia**. El directorio de datos contiene configuración editorial, suscripciones y archivos subidos. Hacé copias de seguridad de todo el directorio con el servicio detenido y restauralo con el servidor apagado. En modo local, las sesiones del panel duran ocho horas y se reinician al reiniciar el proceso. El acceso principal se configura con `ADMIN_PASSWORD`; las cuentas editoriales se gestionan desde el panel.
 
 ## Verificar
 

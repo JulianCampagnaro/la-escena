@@ -129,3 +129,62 @@ test('Portal completo: acceso, edición, medios, identidad, campañas, boletín 
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+test('Cuentas editoriales: permisos, borradores propios y revocación de sesiones', { timeout: 20_000 }, async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'escena-roles-'));
+  let app;
+  try {
+    app = await start(directory);
+    async function login(username, password) {
+      const response = await app.request('/api/login', json('POST', { username, password }));
+      assert.equal(response.status, 200);
+      return { Cookie: response.headers.get('set-cookie').split(';')[0] };
+    }
+    const get = async headers => (await (await app.request('/api/admin/settings', { headers })).json());
+    const admin = await login('', 'contraseña-local-de-prueba');
+    const password = 'cuenta-editorial-de-prueba';
+    for (const [username, role] of [['autora.a', 'author'], ['autor.b', 'author'], ['editora', 'editor'], ['admin.extra', 'admin']]) {
+      const created = await app.request('/api/admin/accounts', json('POST', { username, role, name: username, password }, admin));
+      assert.equal(created.status, 201);
+      assert.doesNotMatch(await created.text(), /passwordHash|sessionVersion/);
+    }
+    const author = await login('autora.a', password);
+    const other = await login('autor.b', password);
+    const editor = await login('editora', password);
+    const secondaryAdmin = await login('admin.extra', password);
+    assert.equal((await app.request('/api/admin/accounts', { headers: secondaryAdmin })).status, 200);
+    for (const headers of [author, other, editor]) {
+      assert.equal((await app.request('/api/admin/accounts', { headers })).status, 403);
+      assert.equal((await app.request('/api/admin/accounts', json('POST', {}, headers))).status, 403);
+      assert.equal((await app.request('/api/admin/subscribers.csv', { headers })).status, 403);
+    }
+    assert.deepEqual((await get(author)).articles, []);
+    const draft = { id: 'borrador-de-autora', title: 'Borrador de autora', category: 'TV', status: 'draft' };
+    let revision = (await get(author)).revision;
+    assert.equal((await app.request('/api/admin/settings', json('PUT', { revision, articles: [draft] }, author))).status, 200);
+    assert.deepEqual((await get(author)).articles.map(note => note.id), [draft.id]);
+    assert.deepEqual((await get(other)).articles, []);
+    revision = (await get(other)).revision;
+    assert.equal((await app.request('/api/admin/settings', json('PUT', { revision, articles: [draft] }, other))).status, 403);
+    assert.equal((await app.request('/api/admin/settings', json('PUT', { revision, articles: [{ ...draft, status: 'published' }] }, author))).status, 403);
+    const panel = await get(editor);
+    panel.articles.find(note => note.id === draft.id).status = 'published';
+    const updated = await app.request('/api/admin/settings', json('PUT', { ...panel, name: 'Cambio prohibido' }, editor));
+    assert.equal(updated.status, 200);
+    const published = await (await app.request('/api/settings')).json();
+    assert.equal(published.name, 'La Escena');
+    assert.equal(published.accounts, undefined);
+    assert.equal(published.articles.find(note => note.id === draft.id).ownerId, undefined);
+    assert.deepEqual((await get(author)).articles, []);
+    assert.equal((await app.request('/api/admin/settings', json('PUT', { revision: (await get(author)).revision, articles: [draft] }, author))).status, 403);
+    const editAccount = active => app.request('/api/admin/accounts', json('PUT', { username: 'editora', name: 'Editora', role: 'editor', active }, admin));
+    assert.equal((await editAccount(false)).status, 200);
+    assert.equal((await app.request('/api/admin/settings', { headers: editor })).status, 401);
+    assert.equal((await editAccount(true)).status, 200);
+    assert.equal((await app.request('/api/admin/settings', { headers: editor })).status, 401);
+    assert.equal((await get(await login('editora', password))).actor.role, 'editor');
+  } finally {
+    await app?.stop();
+    await rm(directory, { recursive: true, force: true });
+  }
+});

@@ -11,7 +11,7 @@ export const initial = {
   revision: 0, name: 'La Escena', description: 'Noticias de espectáculos, televisión, música y tendencias.',
   contact: '', logo: '', socials: { Instagram: '', TikTok: '', YouTube: '', Facebook: '' },
   ad: { enabled: false, placement: 'popup', title: '', description: '', image: '', url: '', button: '', delay: 4, frequency: 'session' },
-  campaigns: [], articles: null, subscribers: []
+  campaigns: [], articles: null, subscribers: [], accounts: []
 };
 
 function link(value) {
@@ -56,6 +56,7 @@ export function normalize(input, current) {
   const articles = Array.isArray(input.articles) ? input.articles : null;
   if (articles && articles.length > 500) throw new Error('La edición admite hasta 500 notas.');
   const ids = new Set();
+  const owners = new Map((current.articles || []).map(note => [note.id, note.ownerId]));
   const notes = articles?.map(article => {
     const id = clean(article.id, 80);
     const title = clean(article.title, 180);
@@ -66,7 +67,7 @@ export function normalize(input, current) {
     const timestamp = Date.parse(article.publishedAt);
     if (status === 'scheduled' && !Number.isFinite(timestamp)) throw new Error('Elegí fecha y hora para programar «' + title + '».');
     return {
-      id, title, category, status, publishedAt: Number.isFinite(timestamp) ? new Date(timestamp).toISOString() : '',
+      id, title, category, status, ownerId: owners.get(id) || '', publishedAt: Number.isFinite(timestamp) ? new Date(timestamp).toISOString() : '',
       author: clean(article.author, 100), imageAlt: clean(article.imageAlt, 180), imageCredit: clean(article.imageCredit, 100),
       tags: clean(article.tags, 200).split(',').map(tag => tag.trim()).filter(Boolean).join(', '),
       summary: clean(article.summary, 350), body: clean(article.body, 16000), image: image(article.image),
@@ -99,8 +100,8 @@ export function normalize(input, current) {
   };
 }
 export function publicSettings(config) {
-  const { subscribers, revision, ...visible } = config;
-  return { ...visible, articles: published(config.articles || demo), campaigns: (config.campaigns || []).filter(item => item.enabled), ad: config.ad.enabled ? config.ad : { enabled: false } };
+  const { subscribers, accounts, revision, ...visible } = config;
+  return { ...visible, articles: published(config.articles || demo).map(({ ownerId, ...note }) => note), campaigns: (config.campaigns || []).filter(item => item.enabled), ad: config.ad.enabled ? config.ad : { enabled: false } };
 }
 
 export async function loadStore(directory) {

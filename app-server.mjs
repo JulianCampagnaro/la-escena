@@ -7,6 +7,7 @@ import { runtime } from './runtime.mjs';
 import { mediaTypes } from './media.mjs';
 import template from './template.mjs';
 import { siteIcon } from './identity.mjs';
+import { accountChanges, accountView, passwordMatches, username } from './accounts.mjs';
 
 export const password = process.env.ADMIN_PASSWORD || randomBytes(12).toString('hex');
 const productionHost = process.env.VERCEL_PROJECT_PRODUCTION_URL;
@@ -41,8 +42,9 @@ async function throttle(req, action, max) {
   if (await limits.increment(key) > max) throw new ResponseError(429, 'Demasiados intentos. Volvé a probar más tarde.');
   return key;
 }
-function tokenHash(token) {
-  return createHmac('sha256', password).update(token).digest('hex');
+const rootUser = { username: '', name: 'Administración principal', role: 'admin', active: true };
+function tokenHash(token, account) {
+  return createHmac('sha256', account.passwordHash || password).update(account.username ? account.username + '|' + account.sessionVersion + '|' + token : token).digest('hex');
 }
 function sameOrigin(req) {
   if (req.headers['sec-fetch-site'] === 'cross-site') return false;
@@ -54,10 +56,59 @@ function sameOrigin(req) {
     return false;
   }
 }
-function sessionKey(req) {
+async function currentSession(req) {
   const cookie = req.headers.cookie?.split(';').map(item => item.trim()).find(item => item.startsWith(cookieKey + '='));
-  const token = cookie?.slice(cookieKey.length + 1);
-  return token && /^[a-f0-9]{64}$/.test(token) ? tokenHash(token) : '';
+  const value = cookie?.slice(cookieKey.length + 1) || '';
+  const match = value.match(/^([a-z0-9._-]{3,40})~([a-f0-9]{64})$/);
+  if (!match && !/^[a-f0-9]{64}$/.test(value)) return null;
+  const account = match ? (await store.get()).accounts.find(item => item.username === match[1]) : rootUser;
+  if (!account?.active) return null;
+  const key = tokenHash(match?.[2] || value, account);
+  return await sessions.has(key) ? { account, key } : null;
+}
+
+function verifyActor(state, actor) {
+  if (!actor.username) return;
+  const current = state.accounts.find(item => item.username === actor.username);
+  if (!current?.active || current.role !== actor.role || current.sessionVersion !== actor.sessionVersion) {
+    throw new ResponseError(403, 'Tu acceso cambió. Volvé a iniciar sesión.');
+  }
+}
+
+function canEditDraft(note, actor) {
+  return note.status === 'draft' && note.ownerId === actor.username;
+}
+function panelSettings(config, actor) {
+  const { subscribers, accounts, ...editorial } = config;
+  const notes = config.articles || demo;
+  if (actor.role === 'admin') return { ...editorial, articles: notes, actor: accountView(actor), subscriberCount: subscribers.length };
+  return {
+    revision: config.revision, name: config.name, logo: config.logo, socials: config.socials,
+    articles: actor.role === 'author' ? notes.filter(note => canEditDraft(note, actor)) : notes,
+    actor: accountView(actor)
+  };
+}
+function editableInput(input, snapshot, actor) {
+  if (actor.role === 'admin') return input;
+  if (!Array.isArray(input?.articles)) throw new ResponseError(400, 'Ingresá una lista de notas.');
+  if (actor.role === 'editor') return { ...snapshot, articles: input.articles };
+  const notes = snapshot.articles || demo;
+  const byId = new Map(notes.map(note => [note.id, note]));
+  const drafts = new Map();
+  for (const draft of input.articles) {
+    if (!draft || draft.status !== 'draft' || drafts.has(draft.id) ||
+        (byId.has(draft.id) && !canEditDraft(byId.get(draft.id), actor))) {
+      throw new ResponseError(403, 'Los autores solo pueden guardar sus propios borradores.');
+    }
+    drafts.set(draft.id, draft);
+  }
+  const retained = notes.flatMap(note => {
+    if (!canEditDraft(note, actor)) return [note];
+    const draft = drafts.get(note.id);
+    drafts.delete(note.id);
+    return draft ? [draft] : [];
+  });
+  return { ...snapshot, articles: [...retained, ...drafts.values()] };
 }
 function setCookie(req, token, age) {
   const secure = site.startsWith('https:') || req.socket.encrypted || req.headers['x-forwarded-proto'] === 'https';
@@ -91,21 +142,26 @@ export async function handleRequest(req, res, requestPath = new URL(req.url, 'ht
     if (!['GET', 'HEAD'].includes(method) && !sameOrigin(req)) {
       throw new ResponseError(403, 'Solicitud de otro sitio.');
     }
-    const key = sessionKey(req);
+    const session = ['/api/session', '/api/login', '/api/logout'].includes(path) || path.startsWith('/api/admin/')
+      ? await currentSession(req) : null;
     if (path === '/api/settings' && method === 'GET') return send(res, 200, publicSettings(await store.get()));
-    if (path === '/api/session' && method === 'GET') return send(res, 200, { authenticated: !!key && await sessions.has(key) });
+    if (path === '/api/session' && method === 'GET') return send(res, 200, { authenticated: !!session });
     if (path === '/api/login' && method === 'POST') {
       const limitKey = await throttle(req, 'login', 10);
       const data = await payload(req);
-      if (typeof data?.password !== 'string' || !timingSafeEqual(hash(data.password), hash(password))) throw new ResponseError(401, 'La contraseña no coincide.');
+      const user = username(data?.username);
+      const account = user ? (await store.get()).accounts.find(item => item.username === user) : rootUser;
+      const valid = user ? await passwordMatches(data?.password, account) :
+        typeof data?.password === 'string' && data.password.length <= 256 && timingSafeEqual(hash(data.password), hash(password));
+      if (!valid) throw new ResponseError(401, user ? 'El usuario o la contraseña no coinciden.' : 'La contraseña no coincide.');
       await limits.reset(limitKey);
-      if (key) await sessions.remove(key);
+      if (session) await sessions.remove(session.key);
       const token = randomBytes(32).toString('hex');
-      await sessions.add(tokenHash(token), Date.now() + sessionLife);
-      return send(res, 200, { ok: true }, json, setCookie(req, token, sessionLife / 1000));
+      await sessions.add(tokenHash(token, account), Date.now() + sessionLife);
+      return send(res, 200, { ok: true }, json, setCookie(req, user ? user + '~' + token : token, sessionLife / 1000));
     }
     if (path === '/api/logout' && method === 'POST') {
-      if (key) await sessions.remove(key);
+      if (session) await sessions.remove(session.key);
       return send(res, 200, { ok: true }, json, setCookie(req, '', 0));
     }
     if (path === '/api/newsletter' && method === 'POST') {
@@ -127,25 +183,52 @@ export async function handleRequest(req, res, requestPath = new URL(req.url, 'ht
       });
       return send(res, 200, { ok: true });
     }
-    if (path.startsWith('/api/admin/') && (!key || !await sessions.has(key))) throw new ResponseError(401, 'Ingresá al panel para continuar.');
+    const actor = session?.account;
+    if (path.startsWith('/api/admin/') && !actor) throw new ResponseError(401, 'Ingresá al panel para continuar.');
+    if (['/api/admin/accounts', '/api/admin/subscribers.csv'].includes(path) && actor.role !== 'admin') {
+      throw new ResponseError(403, 'Esta función requiere un administrador.');
+    }
+    if (path === '/api/admin/accounts' && method === 'GET') {
+      return send(res, 200, (await store.get()).accounts.map(accountView));
+    }
+    if (path === '/api/admin/accounts' && ['POST', 'PUT'].includes(method)) {
+      const changes = await accountChanges(await payload(req));
+      const next = await store.update(current => {
+        verifyActor(current, actor);
+        const previous = current.accounts.find(account => account.username === changes.username);
+        if (method === 'POST' && previous) throw new ResponseError(409, 'Ese usuario ya existe.');
+        if (method === 'PUT' && !previous) throw new ResponseError(404, 'No se encontró la cuenta.');
+        if (!previous && !changes.passwordHash) throw new ResponseError(400, 'Ingresá una contraseña inicial.');
+        if (!previous && current.accounts.length >= 100) throw new ResponseError(400, 'Se alcanzó el límite de cuentas.');
+        if (!previous || changes.role !== previous.role || changes.active !== previous.active || changes.passwordHash) {
+          changes.sessionVersion = randomBytes(16).toString('hex');
+        }
+        const accounts = previous ? current.accounts.map(account => account === previous ? { ...previous, ...changes } : account) : [...current.accounts, changes];
+        return { ...current, accounts };
+      });
+      return send(res, method === 'POST' ? 201 : 200, next.accounts.map(accountView));
+    }
     if (path === '/api/admin/settings' && method === 'GET') {
-      const { subscribers, ...editorial } = await store.get();
-      return send(res, 200, { ...editorial, articles: editorial.articles || demo, subscriberCount: subscribers.length });
+      return send(res, 200, panelSettings(await store.get(), actor));
     }
     if (path === '/api/admin/settings' && method === 'PUT') {
       const input = await payload(req);
       function checkRevision(current) {
+        verifyActor(current, actor);
         if (input?.revision !== current.revision) throw new ResponseError(409, 'Hay cambios más recientes en el servidor. Recargá el panel antes de volver a guardar.');
       }
       const snapshot = await store.get();
       checkRevision(snapshot);
-      const editorialSettings = await persistInlineMedia(normalize(input, snapshot), media.save);
+      const editorialSettings = await persistInlineMedia(normalize(editableInput(input, snapshot, actor), snapshot), media.save);
+      const oldIds = new Set((snapshot.articles || demo).map(note => note.id));
+      for (const note of editorialSettings.articles || []) {
+        if (!oldIds.has(note.id)) note.ownerId = actor.username;
+      }
       const next = await store.update(current => {
         checkRevision(current);
-        return { ...editorialSettings, subscribers: current.subscribers };
+        return { ...editorialSettings, subscribers: current.subscribers, accounts: current.accounts };
       });
-      const { subscribers, ...editorial } = next;
-      return send(res, 200, { ...editorial, subscriberCount: subscribers.length });
+      return send(res, 200, panelSettings(next, actor));
     }
     if (path === '/api/admin/media' && method === 'POST') {
       return send(res, 201, { url: await media.save((await payload(req))?.image) });
