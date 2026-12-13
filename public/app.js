@@ -5,6 +5,55 @@ const modal = document.querySelector('#modal');
 const icons = { search: '<circle cx="10.8" cy="10.8" r="6.4"/><path d="m16 16 4 4"/>', arrow: '<path d="M4 12h15m-6-6 6 6-6 6"/>', Instagram: '<rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><path d="M17.5 6.5h.01"/>', TikTok: '<path d="M14 3v13a4 4 0 1 1-4-4m4-9c0 4 2.5 6 6 6"/>', YouTube: '<rect x="3" y="5" width="18" height="14" rx="4"/><path d="m10 9 5 3-5 3z"/>', Facebook: '<path d="M14 21V11h4m-7 0h3V7c0-2 1-3 3-3h2"/>', menu: '<path d="M4 6h16M4 12h16M4 18h16"/>', close: '<path d="m6 6 12 12M18 6 6 18"/>' };
 const icon = name => '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + icons[name] + '</svg>';
 const esc = (value = '') => String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
+let feedbackTimer;
+function showFeedback(message, tone = 'success') {
+  root.querySelector('.action-feedback')?.remove();
+  clearTimeout(feedbackTimer);
+  const toast = document.createElement('div');
+  toast.className = 'action-feedback';
+  toast.dataset.tone = tone;
+  toast.setAttribute('role', 'status');
+  const mark = document.createElement('span');
+  mark.className = 'feedback-mark';
+  mark.setAttribute('aria-hidden', 'true');
+  mark.textContent = tone === 'success' ? '✓' : tone === 'error' ? '!' : '•';
+  const text = document.createElement('span');
+  toast.append(mark, text);
+  root.append(toast);
+  text.textContent = message;
+  feedbackTimer = setTimeout(() => toast.remove(), tone === 'error' ? 4800 : 3400);
+}
+function startAction(button, label) {
+  const content = button.innerHTML;
+  const hadFocus = document.activeElement === button;
+  const width = button.getBoundingClientRect().width;
+  if (width) button.style.setProperty('--action-width', width + 'px');
+  button.disabled = true;
+  button.setAttribute('aria-busy', 'true');
+  button.textContent = label;
+  return ({ disabled = false } = {}) => {
+    button.innerHTML = content;
+    button.removeAttribute('aria-busy');
+    button.style.removeProperty('--action-width');
+    button.disabled = disabled;
+    if (hadFocus && !disabled && button.isConnected && document.activeElement === document.body) {
+      button.focus({ preventScroll: true });
+    }
+  };
+}
+function revealAction(element) {
+  if (!element || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  element.getAnimations().filter(animation => animation.id === 'escena-reveal').forEach(animation => animation.cancel());
+  const animation = element.animate([{ opacity: .65, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }], {
+    duration: 180, easing: 'cubic-bezier(.2,.75,.25,1)'
+  });
+  animation.id = 'escena-reveal';
+}
+function setOutcome(status, message, tone = 'success') {
+  status.dataset.tone = tone;
+  status.textContent = message;
+  revealAction(status);
+}
 const request = async (url, method = 'GET', data, signal) => {
   const response = await fetch(url, { method, signal, ...(data ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) } : {}) });
   const result = await response.json();
@@ -357,19 +406,26 @@ function bindUploads(container) {
       hidden.value = url;
       picture.innerHTML = assetPreview(url);
       preview.hidden = !url;
+      if (url) revealAction(preview);
     }
     input.onchange = async () => {
       const file = input.files[0];
       if (!file) return;
       upload.dataset.pending = '';
       input.disabled = libraryButton.disabled = remove.disabled = true;
-      status.textContent = 'Subiendo…';
+      status.textContent = 'Subiendo archivo…';
+      status.dataset.tone = 'working';
       try {
         const result = await uploadAsset(file, allowVideo);
         select(result.url);
-        status.textContent = '';
-      } catch (error) { status.textContent = error.message; }
-      finally { delete upload.dataset.pending; input.value = ''; input.disabled = libraryButton.disabled = remove.disabled = false; }
+        setOutcome(status, 'Archivo cargado.');
+      } catch (error) {
+        setOutcome(status, error.message, 'error');
+      } finally {
+        delete upload.dataset.pending;
+        input.value = '';
+        input.disabled = libraryButton.disabled = remove.disabled = false;
+      }
     };
     libraryButton.onclick = () => library(select, allowVideo);
     remove.onclick = () => { select(''); status.textContent = ''; };
@@ -416,23 +472,24 @@ function login() {
     event.preventDefault();
     if (submit.disabled) return;
     const attempt = password.value;
-    submit.disabled = toggle.disabled = true;
+    const finish = startAction(submit, 'Ingresando…');
+    toggle.disabled = true;
     password.readOnly = true;
     password.removeAttribute('aria-invalid');
     notice.textContent = '';
-    submit.textContent = 'Ingresando…';
     form.setAttribute('aria-busy', 'true');
     try {
       await request('/api/login', 'POST', { username: form.elements.username.value, password: attempt });
       await loadAdmin();
       root.querySelector('h1')?.focus();
+      revealAction(root.querySelector('.workspace-layout'));
     } catch (error) {
-      notice.textContent = error.message;
+      setOutcome(notice, error.message, 'error');
       if (error.status === 401) password.setAttribute('aria-invalid', 'true');
       password.focus();
     } finally {
-      submit.disabled = toggle.disabled = password.readOnly = false;
-      submit.innerHTML = 'Iniciar sesión ' + icon('arrow');
+      finish();
+      toggle.disabled = password.readOnly = false;
       form.removeAttribute('aria-busy');
     }
   };
@@ -531,16 +588,18 @@ async function manageAccounts(panel) {
     const form = event.target;
     const submit = form.querySelector('button');
     if (submit.disabled) return;
-    submit.disabled = true;
     const values = Object.fromEntries(new FormData(form));
+    const finish = startAction(submit, 'Guardando cuenta…');
+    note.textContent = '';
     try {
       render(await request('/api/admin/accounts', form.dataset.existing === 'true' ? 'PUT' : 'POST', {
         ...values, active: form.elements.active.checked
       }));
       if (form.dataset.existing === 'false') form.reset();
-      note.textContent = 'Cuenta guardada.';
-    } catch (error) { form.querySelector('.notice').textContent = error.message; }
-    finally { submit.disabled = false; form.elements.password.value = ''; }
+      showFeedback('Cuenta guardada.', 'success');
+    } catch (error) {
+      setOutcome(form.querySelector('.notice'), error.message, 'error');
+    } finally { finish(); form.elements.password.value = ''; }
   };
 }
 const workspaceViews = {
@@ -870,6 +929,7 @@ function bindStatistics(panel) {
       };
     });
     if (bars.length) inspect(bars.length - 1);
+    revealAction(chart);
   }
   async function reload() {
     const attempt = ++requestId;
@@ -976,12 +1036,7 @@ function admin() {
     if (focus) {
       heading.focus({ preventScroll: true });
       window.scrollTo({ top: 0, behavior: 'instant' });
-      if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
-        workspace.querySelector('[data-view="' + view + '"]').animate(
-          [{ opacity: .55, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }],
-          { duration: 170, easing: 'ease-out' }
-        );
-      }
+      revealAction(workspace.querySelector('[data-view="' + view + '"]'));
     }
   }
   function navigateWorkspace(key) {
@@ -1034,9 +1089,15 @@ function admin() {
     if (!file) return;
     mediaInput.disabled = true;
     mediaStatus.textContent = 'Subiendo archivo…';
-    try { await uploadAsset(file, isManager); await refreshMedia(); }
-    catch (error) { mediaStatus.textContent = error.message; }
-    finally { mediaInput.disabled = false; mediaInput.value = ''; }
+    mediaStatus.dataset.tone = 'working';
+    try {
+      await uploadAsset(file, isManager);
+      await refreshMedia();
+      showFeedback('Archivo agregado a la biblioteca.', 'success');
+    } catch (error) {
+      setOutcome(mediaStatus, error.message, 'error');
+    }
+    finally { if (mediaStatus.dataset.tone === 'working') delete mediaStatus.dataset.tone; mediaInput.disabled = false; mediaInput.value = ''; }
   };
   form.addEventListener('input', event => {
     if (event.target === noteSearch || event.target === noteStatus) filterNotes();
@@ -1064,6 +1125,7 @@ function admin() {
       for (const [key, color] of Object.entries(defaultTheme.colors)) form.elements['theme-' + key].value = color;
       refreshAppearance();
       changed();
+      showFeedback('Apariencia original restaurada. Guardá para publicarla.', 'info');
     };
     refreshAppearance();
   }
@@ -1082,6 +1144,7 @@ function admin() {
       campaigns.lastElementChild.open = true;
       bindUploads(campaigns.lastElementChild);
       campaigns.lastElementChild.querySelector('[name=campaign-title]').focus();
+      revealAction(campaigns.lastElementChild);
       changed();
     };
     campaigns.addEventListener('input', event => {
@@ -1100,11 +1163,18 @@ function admin() {
     });
     campaigns.addEventListener('click', event => {
       const editor = event.target.closest('.campaign');
-      if (event.target.matches('[data-campaign-delete]')) { editor.remove(); changed(); }
+      if (event.target.matches('[data-campaign-delete]')) {
+        editor.remove();
+        form.querySelector('#add-campaign').focus();
+        changed();
+        showFeedback('Campaña retirada de la lista. Guardá para aplicar.', 'info');
+      }
       if (event.target.matches('[data-campaign-up]') && editor.previousElementSibling) {
         campaigns.insertBefore(editor, editor.previousElementSibling);
         event.target.focus();
+        revealAction(editor);
         changed();
+        showFeedback('Campaña movida. Guardá para aplicar el orden.', 'info');
       }
       if (!event.target.matches('[data-campaign-preview]')) return;
       const draft = readCampaign(editor);
@@ -1124,9 +1194,13 @@ function admin() {
       openModal(adMarkup({ ...draft, title: draft.title || 'Tu anuncio' }), 'ad-dialog', 'Vista previa de la publicidad');
     };
   }
-  root.querySelector('#logout').onclick = async () => {
+  root.querySelector('#logout').onclick = async event => {
+    const button = event.currentTarget;
+    if (button.disabled) return;
+    const finish = startAction(button, 'Cerrando sesión…');
     try { await request('/api/logout', 'POST'); location.reload(); }
-    catch (error) { feedback.textContent = error.message; }
+    catch (error) { showFeedback(error.message, 'error'); }
+    finally { finish(); }
   };
   root.querySelector('#add-note').onclick = () => {
     list.insertAdjacentHTML('beforeend', articleEditor({ id: Array.from(crypto.getRandomValues(new Uint8Array(12)), byte => byte.toString(16).padStart(2, '0')).join(''), title: '', category: 'Farándula', status: 'draft' }, list.children.length));
@@ -1138,6 +1212,7 @@ function admin() {
     filterNotes();
     changed();
     editor.querySelector('[name=title]').focus();
+    revealAction(editor);
   };
   function updateSummaries() {
     [...list.children].forEach((editor, i) => {
@@ -1151,14 +1226,24 @@ function admin() {
     if (event.target.matches('[data-up]') && editor.previousElementSibling) {
       list.insertBefore(editor, editor.previousElementSibling);
       event.target.focus();
+      revealAction(editor);
       changed();
+      showFeedback('Nota movida. Guardá para aplicar el orden.', 'info');
     }
-    if (event.target.matches('[data-delete]')) { editor.remove(); filterNotes(); changed(); }
+    if (event.target.matches('[data-delete]')) {
+      editor.remove();
+      filterNotes();
+      root.querySelector('#add-note').focus();
+      changed();
+      showFeedback('Nota retirada de la lista. Guardá para aplicar.', 'info');
+    }
     if (event.target.matches('[data-preview]')) openModal(story(readArticle(editor), true), 'story-preview', 'Vista previa de la nota');
     updateSummaries();
   });
   form.onsubmit = async event => {
     event.preventDefault();
+    const submit = form.querySelector('.save-row button');
+    if (submit.disabled) return;
     const invalid = [...form.elements].find(field => field.willValidate && !field.validity.valid);
     if (invalid) {
       navigateWorkspace(invalid.closest('[data-view]').dataset.view);
@@ -1175,9 +1260,8 @@ function admin() {
       return;
     }
     if (form.querySelector('[data-pending]')) { notice.textContent = 'Esperá a que termine la carga de imágenes.'; return; }
-    const submit = form.querySelector('.save-row button');
-    submit.disabled = true;
-    notice.textContent = 'Guardando…';
+    const finish = startAction(submit, 'Guardando…');
+    notice.textContent = '';
     const editable = [...form.elements].filter(element => !element.disabled);
     editable.forEach(element => { element.disabled = true; });
     try {
@@ -1208,10 +1292,10 @@ function admin() {
         url.searchParams.set('v', 'panel-' + settings.revision);
         iconLink.href = url.href;
       }
-      notice.textContent = authorOnly ? 'Borradores guardados.' : 'Cambios guardados.';
-      if (saveRow.hidden) feedback.textContent = notice.textContent;
-    } catch (error) { notice.textContent = error.message; }
-    finally { editable.forEach(element => { element.disabled = false; }); submit.disabled = false; }
+      setOutcome(saveRow.hidden ? feedback : notice, authorOnly ? 'Borradores guardados.' : 'Cambios guardados.');
+    } catch (error) {
+      setOutcome(saveRow.hidden ? feedback : notice, error.message, 'error');
+    } finally { editable.forEach(element => { element.disabled = false; }); finish(); }
   };
 }
 const loader = document.querySelector('#page-loader');
@@ -1263,28 +1347,40 @@ function renderPublic() {
   connectHeader();
   const share = root.querySelector('#share');
   if (share) share.onclick = async () => {
-    try { await navigator.clipboard.writeText(location.href); share.textContent = 'Enlace copiado'; }
+    try {
+      await navigator.clipboard.writeText(location.href);
+      showFeedback('Enlace copiado.', 'success');
+    }
     catch { window.prompt('Copiá el enlace de la nota', location.href); }
   };
   const signup = root.querySelector('#subscribe');
   if (signup) signup.onsubmit = async event => {
     event.preventDefault();
     const status = signup.querySelector('[role=status]');
+    const submit = signup.querySelector('button');
+    if (submit.disabled) return;
+    const finish = startAction(submit, 'Enviando…');
+    status.textContent = '';
     try {
       await request('/api/newsletter', 'POST', { email: new FormData(signup).get('email') });
       signup.reset();
       measure('action', 'newsletter');
-      status.textContent = 'Recibimos tu solicitud.';
-    } catch (error) { status.textContent = error.message; }
+      setOutcome(status, 'Recibimos tu solicitud.');
+    } catch (error) { setOutcome(status, error.message, 'error'); }
+    finally { finish(); }
   };
   const unsubscribe = root.querySelector('#unsubscribe');
   if (unsubscribe) unsubscribe.onclick = async () => {
     const status = root.querySelector('.info [role=status]');
+    if (unsubscribe.disabled) return;
+    const finish = startAction(unsubscribe, 'Confirmando…');
+    let completed = false;
     try {
       await request('/api/newsletter/unsubscribe', 'POST', { token: new URLSearchParams(location.search).get('token') });
-      unsubscribe.disabled = true;
-      status.textContent = 'Tu baja quedó confirmada.';
-    } catch (error) { status.textContent = error.message; }
+      completed = true;
+      setOutcome(status, 'Tu baja quedó confirmada.');
+    } catch (error) { setOutcome(status, error.message, 'error'); }
+    finally { finish({ disabled: completed }); }
   };
   if (route[0] !== 'baja') {
     measure('view', location.pathname.replace(/\/$/, '') || '/');
@@ -1331,9 +1427,7 @@ async function navigate(url, { restore = false } = {}) {
       await document.startViewTransition(commit).updateCallbackDone;
     } else {
       commit();
-      if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
-        root.querySelector('main')?.animate([{ opacity: .72 }, { opacity: 1 }], { duration: 180, easing: 'ease-out' });
-      }
+      revealAction(root.querySelector('main'));
     }
   } catch {
     if (controller.signal.aborted) return;

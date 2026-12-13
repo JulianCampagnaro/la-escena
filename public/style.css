@@ -507,3 +507,60 @@ footer nav a:hover{color:#fff;text-decoration:underline}
   .stats-detail-table th{width:100%}
   .stats-detail-table td::before{content:attr(data-label) ": ";color:var(--muted);font-size:11px}
 }
+
+/* Interaction states shared by the portal and the editorial workspace. */
+:root{--action-motion:180ms;--action-ease:cubic-bezier(.2,.75,.25,1)}
+:where(.button,.pill,.subtle,.icon-button,.workspace-nav a,.workspace-card,.stats-segments button,.statistics-totals button,.editor>summary,.sticky-controls button){
+  transition:background-color var(--action-motion) var(--action-ease),color var(--action-motion) var(--action-ease),
+    border-color var(--action-motion) var(--action-ease),box-shadow var(--action-motion) var(--action-ease),
+    scale 110ms var(--action-ease),opacity var(--action-motion) var(--action-ease);
+  -webkit-tap-highlight-color:color-mix(in srgb,var(--purple) 20%,transparent)
+}
+:where(.button,.pill,.subtle,.icon-button,.workspace-nav a,.workspace-card,.stats-segments button,.statistics-totals button,.editor>summary,.sticky-controls button):active{
+  scale:.98
+}
+:where(.subtle,.sticky-controls button):hover{background:var(--wash)}
+button[aria-busy=true]{
+  min-inline-size:var(--action-width,0);opacity:1;color:inherit;
+  display:inline-flex;align-items:center;justify-content:center;gap:8px;cursor:wait
+}
+button.button[aria-busy=true]{color:var(--site-on-accent,#fff)}
+button[aria-busy=true]::before,.notice[data-tone=working]::before{
+  content:"";display:inline-block;width:12px;height:12px;flex:none;border-radius:100%;
+  border:2px solid currentColor;border-right-color:transparent;animation:action-spin .78s linear infinite
+}
+.notice[data-tone=working]::before{margin-inline-end:6px;vertical-align:-2px}
+@keyframes action-spin{to{transform:rotate(360deg)}}
+dialog[open]{animation:action-dialog-in var(--action-motion) var(--action-ease)}
+dialog[open]::backdrop{animation:action-backdrop-in var(--action-motion) var(--action-ease)}
+@keyframes action-dialog-in{from{opacity:.58;translate:0 5px;scale:.99}}
+@keyframes action-backdrop-in{from{opacity:0}}
+.editor[open]>.editor-fields{animation:action-dialog-in var(--action-motion) var(--action-ease)}
+.action-feedback{
+  position:fixed;z-index:40;inset:auto max(14px,env(safe-area-inset-right,0px)) calc(14px + var(--dock-height,0px)) auto;
+  display:flex;align-items:center;gap:9px;pointer-events:none;width:max-content;
+  max-width:min(370px,calc(100vw - 28px));padding:10px 14px;border:1px solid #e8e1ed;border-radius:12px;
+  background:#fff;color:#22182d;box-shadow:0 8px 28px #21103525;font-size:13px;font-weight:650;
+  animation:action-dialog-in var(--action-motion) var(--action-ease)
+}
+.feedback-mark{
+  display:grid;place-items:center;width:24px;height:24px;flex:none;border-radius:50%;
+  background:#ddf5e7;color:#135334;font-size:14px;font-weight:850
+}
+.action-feedback[data-tone=error] .feedback-mark{background:#fee6e8;color:#902c45}
+.action-feedback[data-tone=info] .feedback-mark{background:#efe4ff;color:#4d13ad}
+@media(prefers-reduced-motion:reduce){
+  :where(.button,.pill,.subtle,.icon-button,.workspace-nav a,.workspace-card,.stats-segments button,.statistics-totals button,.editor>summary,.sticky-controls button):active{scale:1}
+  button[aria-busy=true]::before,.notice[data-tone=working]::before,dialog[open],dialog[open]::backdrop,
+  .editor[open]>.editor-fields,.action-feedback{animation:none}
+}
+
+.notice[data-tone=success]:not(:empty){color:#176149}
+.notice[data-tone=error]:not(:empty){color:#972c49}
+.notice[data-tone=success]:not(:empty)::before,.notice[data-tone=error]:not(:empty)::before{
+  display:inline-grid;place-items:center;width:16px;height:16px;margin-inline-end:5px;
+  border:1px solid currentColor;border-radius:50%;font-size:10px;font-weight:800;vertical-align:1px
+}
+.notice[data-tone=success]:not(:empty)::before{content:"✓"}
+.notice[data-tone=error]:not(:empty)::before{content:"!"}
+.portal-theme .notice[data-tone=success]:not(:empty),.portal-theme .notice[data-tone=error]:not(:empty){color:var(--ink)}
